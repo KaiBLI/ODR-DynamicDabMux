@@ -1,0 +1,242 @@
+general {
+	dabmode 1
+	nbframes 0
+	tist true
+	managementport 12721
+}
+remotecontrol {
+	telnetport 13721
+	zmqendpoint tcp://lo:14721
+}
+ensemble {
+	id 0xce15
+	ecc 0xe1 ; Extended Country Code	
+	local-time-offset auto
+	international-table 1
+	label "BBC National DAB"
+	shortlabel "BBC Nat"
+}
+services {
+	srv-bbc1 { 
+		label "BBC Radio 1"
+		shortlabel "BBC R1"
+		id 0x4DB0
+		pty 10
+		language 0x09
+	}
+	srv-bbc2 { 
+		label "BBC Radio 2"
+		shortlabel "BBC R2"
+		id 0xF204
+		pty 12
+		language 0x09
+	}
+	srv-bbc3 { 
+		label "BBC Radio 3"
+		shortlabel "BBC R3" 
+		id 0x6354
+		pty 7
+		language 0x09
+	}
+	srv-bbc4 { 
+		label "BBC Radio 4"
+		shortlabel "BBC R4"
+		id 0xF750
+		pty 9
+		language 0x09
+	}
+	srv-bbc5 { 
+		label "BBC Radio 5 Live"
+		shortlabel "BBC R5L"
+		id 0xF932
+		pty 1
+		language 0x09
+	}
+	srv-bbc6m { 
+		label "BBC Radio 6Music" 
+		shortlabel "BBC R6M"
+		id 0xF985
+		pty 11
+		language 0x09
+	}
+	srv-bbc4x { 
+		label "BBC Radio4Extra"
+		shortlabel "BBC R4x"
+		id 0xC482
+		pty 9
+		language 0x09
+	}
+	srv-bbc1d { 
+		label "BBC Radio 1Dance"
+		shortlabel "BBC R1D"
+		id 0xA384
+		pty 9
+		language 0x09
+	}
+	srv-bbcws { 
+		label "BBC WorldService"
+		shortlabel "BBC WS"
+		id 0xE039
+		pty 9
+		language 0x09
+	}
+	srv-bbc1a {
+		label "BBC Radio1Anthms"
+		shortlabel "BBC R1A"
+		id 0xE319
+		pty 10
+		language 0x09
+	}
+}
+subchannels {
+	srv-bbc1-sub1 {
+		type audio
+		bitrate 128
+		id 1
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9001"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc2-sub1 {
+		type audio
+		bitrate 128
+		id 2
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9002"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc3-sub1 {
+		type audio
+		bitrate 192
+		id 3
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9003"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc4-sub1 {
+		type audio
+		bitrate 80
+		id 4
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9004"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc5-sub1 {
+		type audio
+		bitrate 80
+		id 5
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9005"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc6m-sub1 {
+		type audio
+		bitrate 128
+		id 6
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9006"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc4x-sub1 {
+		type audio
+		bitrate 80
+		id 7
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9007"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc1d-sub1 {
+		type audio
+		bitrate 128
+		id 8
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9010"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbcws-sub1 {
+		type audio
+		bitrate 64
+		id 9
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9009"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+	srv-bbc1a-sub1 {
+		type audio
+		bitrate 128
+		id 10
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:9011"
+		zmq-buffer 40
+		zmq-prebuffering 20
+	}
+}
+components {
+	comp-bbc1 {
+		service srv-bbc1
+		subchannel srv-bbc1-sub1
+	}
+	comp-bbc2 {
+		service srv-bbc2
+		subchannel srv-bbc2-sub1
+	}
+	comp-bbc3 {
+		service srv-bbc3
+		subchannel srv-bbc3-sub1
+	}
+	comp-bbc4 {
+		service srv-bbc4
+		subchannel srv-bbc4-sub1
+	}
+	comp-bbc5 {
+		service srv-bbc5
+		subchannel srv-bbc5-sub1
+	}
+	comp-bbc6m {
+		service srv-bbc6m
+		subchannel srv-bbc6m-sub1
+	}
+	comp-bbc4x {
+		service srv-bbc4x
+		subchannel srv-bbc4x-sub1
+	}
+	comp-bbc1d {
+		service srv-bbc1d
+		subchannel srv-bbc1d-sub1
+	}
+	comp-bbcws {
+		service srv-bbcws
+		subchannel srv-bbcws-sub1
+	}
+	comp-bbc1a {
+		service srv-bbc1a
+		subchannel srv-bbc1a-sub1
+	}
+}
+outputs {
+	throttle "simul://"
+	;net "tcp://*:9201"
+	zeromq {
+	endpoint "tcp://*:10201"
+	allowmetadata true
+	}	
+}

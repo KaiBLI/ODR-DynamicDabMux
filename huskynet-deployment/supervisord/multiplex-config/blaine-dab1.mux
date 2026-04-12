@@ -1,0 +1,221 @@
+general {
+	dabmode 1
+	nbframes 0
+	tist true
+	managementport 12725
+}
+remotecontrol {
+	telnetport 13725
+	zmqendpoint tcp://lo:14725
+}
+ensemble {
+	id 0xaffa
+	ecc 0xa0 ; Extended Country Code	
+	local-time-offset auto
+	international-table 1
+	label "KRHK Blaine DAB1"
+	shortlabel "KRHK D1"
+}
+services {
+	srv-kism { 
+		label "KISM Class. Rock"
+		shortlabel "KISM"
+		pty 11
+	}
+	srv-kafe { 
+		label "KAFE Variety"
+		shortlabel "KAFE"
+		pty 10
+	}
+	srv-kbai {
+		label "K-BAY Cls Hits"
+		shortlabel "K-BAY"
+		pty 10
+	}
+	srv-kgmi { 
+		label "KGMI-AM"
+		shortlabel "KGMI"
+		pty 9
+	}
+	srv-kmre { 
+		label "KMRE-LP"
+		shortlabel "KMRE"
+		pty 9
+	}
+	srv-koys { 
+		label "KOYS-LP"
+		shortlabel "KOYS"
+		pty 9
+	}
+	srv-kzaz { 
+		label "KZAZ NWPB"
+		shortlabel "KZAZ"
+		pty 9
+	}
+	srv-knkx { 
+		label "KNKX Public"
+		shortlabel "KNKX"
+		pty 9
+	}
+	srv-king { 
+		label "KING Classical"
+		shortlabel "KING"
+		pty 13
+	}
+	srv-kuow { 
+		label "KUOW NPR"
+		shortlabel "KUOW"
+		pty 9
+	}
+	srv-kexp { 
+		label "KEXP Class. Rock"
+		shortlabel "KEXP"
+		pty 11
+	}
+}
+subchannels {
+	srv-kism-sub1 {
+		type audio
+		bitrate 256
+		id 1
+		protection 3
+		inputproto zmq
+		inputuri "tcp://*:13001"
+		zmq-buffer 96
+		zmq-prebuffering 48
+	}
+	srv-kafe-sub1 {
+		type audio
+		bitrate 64
+		id 2
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13002"
+	}
+	srv-kbai-sub1 {
+		type audio
+		bitrate 64
+		id 3
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13003"
+	}
+	srv-kgmi-sub1 {
+		type audio
+		bitrate 64
+		id 4
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13004"
+	}
+	srv-kmre-sub1 {
+		type audio
+		bitrate 64
+		id 5
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13005"
+	}
+	srv-koys-sub1 {
+		type audio
+		bitrate 48
+		id 6
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13006"
+	}
+	srv-kzaz-sub1 {
+		type audio
+		bitrate 48
+		id 7
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13007"
+	}
+	srv-knkx-sub1 {
+		type audio
+		bitrate 80
+		id 8
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13008"
+	}
+	srv-king-sub1 {
+		type audio
+		bitrate 80
+		id 9
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13009"
+	}
+	srv-kuow-sub1 {
+		type audio
+		bitrate 80
+		id 10
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13010"
+	}
+	srv-kexp-sub1 {
+		type audio
+		bitrate 80
+		id 11
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:13011"
+	}
+}
+components {
+	comp-kism {
+		service srv-kism
+		subchannel srv-kism-sub1
+	}
+	comp-kafe {
+		service srv-kafe
+		subchannel srv-kafe-sub1
+	}
+	comp-kbai {
+		service srv-kbai
+		subchannel srv-kbai-sub1
+	}
+	comp-kgmi {
+		service srv-kgmi
+		subchannel srv-kgmi-sub1
+	}
+	comp-kmre {
+		service srv-kmre
+		subchannel srv-kmre-sub1
+	}
+	comp-koys {
+		service srv-koys
+		subchannel srv-koys-sub1
+	}
+	comp-kzaz {
+		service srv-kzaz
+		subchannel srv-kzaz-sub1
+	}
+	comp-knkx {
+		service srv-knkx
+		subchannel srv-knkx-sub1
+	}
+	comp-king {
+		service srv-king
+		subchannel srv-king-sub1
+	}
+	comp-kuow {
+		service srv-kuow
+		subchannel srv-kuow-sub1
+	}
+	comp-kexp {
+		service srv-kexp
+		subchannel srv-kexp-sub1
+	}
+}
+outputs {
+	throttle "simul://"
+	net "tcp://*:9205"
+	zeromq {
+	endpoint "tcp://*:10205"
+	allowmetadata true
+	}	
+}

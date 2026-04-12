@@ -1,0 +1,263 @@
+general {
+	dabmode 1
+	nbframes 0
+	tist true
+	managementport 12724
+}
+remotecontrol {
+	telnetport 13724
+	zmqendpoint tcp://lo:14724
+}
+ensemble {
+	id 0xcffd
+	ecc 0xe1 ; Extended Country Code	
+	local-time-offset auto
+	international-table 1
+	label "MXR West & Wales"
+	shortlabel "MXR W&W"
+}
+services {
+	srv-bbcrb {
+		label "BBC R. Bristol"
+		shortlabel "BBC Bstl"
+		id 0xC432
+		language 0x09
+		pty 9
+	}
+	srv-bbcrc {
+		label "BBC Radio Cymru"
+		shortlabel "BBCCymru"
+		id 0xC43B
+		language 0x05
+		pty 9
+	}
+	srv-bbcrc2 {
+		label "BBC Radio Cymru2"
+		shortlabel "BBCCymr2"
+		id 0xCB3B
+		language 0x05
+		pty 26
+	}
+	srv-bbcrw {
+		label "BBC Radio Wales"
+		shortlabel "BBCWales"
+		id 0xC438
+		language 0x09
+		pty 9
+	}
+	srv-bbcrwilt {
+		label "BBC Radio Wilt."
+		shortlabel "BBCWilt"
+		id 0xCC32
+		language 0x09
+		pty 9
+	}
+	srv-bridgefm {
+		label "Bridge FM"
+		shortlabel "BridgeFM"
+		id 0xC59F
+		language 0x09
+		pty 10
+	}
+	srv-broradio {
+		label "Bro Radio"
+		shortlabel "BroRadio"
+		id 0xCB90
+		language 0x09
+		pty 12
+	}
+	srv-gtfm {
+		label "GTFM"
+		shortlabel "GTFM"
+		id 0xC781
+		language 0x09
+		pty 12
+	}
+	srv-nationrw {
+		label "Nation Radio Wls"
+		shortlabel "Nation W"
+		id 0xC782
+		language 0x09
+		pty 11
+	}
+	srv-radiowigwam {
+		label "Radio Wigwam"
+		shortlabel "Wigwam"
+		id 0xC8FE
+		language 0x09
+		pty 9
+	}
+	srv-sunshineradio {
+		label "Sunshine Radio"
+		shortlable "Sunshine"
+		id 0xCB83
+		language 0x09
+		pty 10
+	}
+}
+subchannels {
+	srv-bbcrb-sub1 {
+		type audio
+		bitrate 128
+		id 1
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12001"
+	}
+	srv-bbcrc-sub1 {
+		type audio
+		bitrate 112
+		id 2
+		protection 4
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12002"
+	}
+	srv-bbcrc2-sub1 {
+		type audio
+		bitrate 112
+		id 3
+		protection 4
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12003"
+	}
+	srv-bbcrw-sub1 {
+		type audio
+		bitrate 128
+		id 4
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12004"
+	}
+	srv-bbcrwilt-sub1 {
+		type audio
+		bitrate 80
+		id 5
+		protection 5
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12005"
+	}
+	srv-bridgefm-sub1 {
+		type audio
+		bitrate 80
+		id 6
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12006"
+	}
+	srv-broradio-sub1 {
+		type audio
+		bitrate 128
+		id 7
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12007"
+	}
+	srv-gtfm-sub1 {
+		type audio
+		bitrate 112
+		id 8
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12008"
+	}
+	srv-nationrw-sub1 {
+		type audio
+		bitrate 112
+		id 9
+		protection 4
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12009"
+	}
+	srv-radiowigwam-sub1 {
+		type audio
+		bitrate 112
+		id 10
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12010"
+	}
+	srv-sunshineradio-sub1 {
+		type audio
+		bitrate 112
+		id 11
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:12011"
+	}
+}
+components {
+	comp-bbcrb {
+		service srv-bbcrb
+		subchannel srv-bbcrb-sub1
+	}
+	comp-bbcrc {
+		service srv-bbcrc
+		subchannel srv-bbcrc-sub1
+	}
+	comp-bbcrc2 {
+		service srv-bbcrc2
+		subchannel srv-bbcrc2-sub1
+	}
+	comp-bbcrw {
+		service srv-bbcrw
+		subchannel srv-bbcrw-sub1
+	}
+	comp-bbcrwilt {
+		service srv-bbcrwilt
+		subchannel srv-bbcrwilt-sub1
+	}
+	comp-bridgefm {
+		service srv-bridgefm
+		subchannel srv-bridgefm-sub1
+	}
+	comp-broradio {
+		service srv-broradio
+		subchannel srv-broradio-sub1
+	}
+	comp-gtfm {
+		service srv-gtfm
+		subchannel srv-gtfm-sub1
+	}
+	comp-nationrw {
+		service srv-nationrw
+		subchannel srv-nationrw-sub1
+	}
+	comp-radiowigwam {
+		service srv-radiowigwam
+		subchannel srv-radiowigwam-sub1
+	}
+	comp-sunshineradio {
+		service srv-sunshineradio
+		subchannel srv-sunshineradio-sub1
+	}
+}
+outputs {
+	throttle "simul://"
+	net "tcp://*:9204"
+	zeromq {
+	endpoint "tcp://*:10204"
+	allowmetadata true
+	}
+}

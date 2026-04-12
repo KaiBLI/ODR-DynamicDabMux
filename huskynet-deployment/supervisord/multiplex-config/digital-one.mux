@@ -1,0 +1,239 @@
+general {
+	dabmode 1
+	nbframes 0
+	tist true
+	managementport 12722
+}
+remotecontrol {
+	telnetport 13722
+	zmqendpoint tcp://lo:14722
+}
+ensemble {
+	id 0xc181
+	ecc 0xe1 ; Extended Country Code	
+	local-time-offset auto
+	international-table 1
+	label "Digital1 Network"
+	shortlabel "D1 Net"
+}
+services {
+	srv-abs { 
+		label "Absolute Radio" 
+		shortlabel "Absolute"
+		id 0xC1C0
+		language 0x09
+		pty 11
+	}
+	srv-capuk { 
+		label "Capital UK"
+		shortlabel "Cap UK"
+		pty 10
+		language 0x09
+		id 0xC5DA
+	}
+	srv-capdnc { 
+		label "Capital Dance"
+		shortlabel "Cap Dnc"
+		pty 10
+		language 0x09
+		id 0xC9ED
+	}
+	srv-capxta { 
+		label "Capital XTRA"
+		shortlabel "Cap XTRA"
+		pty 10
+		language 0x09
+		id 0xC37B
+	 }
+	srv-class { 
+		label "Classic FM"
+		shortlabel "Classic"
+		pty 13
+		language 0x09
+		id 0xC2A1
+	}
+	srv-glduk { 
+		label "Gold UK"
+		shortlabel "Gold UK" 
+		pty 12
+		language 0x09
+		id 0xCEE8
+	}
+	srv-gh70 { 
+		label "GreatHits 70s"
+		shortlabel "GrtHit70"
+		pty 10
+		language 0x09
+		id 0xC243
+	}
+	srv-gh80 { 
+		label "GreatHits 80s"
+		shortlabel "GrtHit80"
+		pty 10
+		language 0x09
+		id 0xC244
+	}
+	srv-kssuk { 
+		label "Kiss"
+		shortlabel "Kiss"
+		pty 10
+		language 0x09
+		id 0xC5C0
+	}
+	srv-lbcn { 
+		label "LBC News"
+		shortlabel "LBC News"
+		pty 1
+		language 0x09
+		id 0xC8EA
+	}
+}
+subchannels {
+	srv-abs-sub1 {
+		type audio
+		bitrate 112
+		id 1
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10001"
+	}
+	srv-capuk-sub1 {
+		type audio
+		bitrate 112
+		id 2
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10002"
+	}
+	srv-capdnc-sub1 {
+		type audio
+		bitrate 128
+		id 3
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10003"
+	}
+	srv-capxta-sub1 {
+		type audio
+		bitrate 80
+		id 4
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10004"
+	}
+	srv-class-sub1 {
+		type audio
+		bitrate 128
+		id 5
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10005"
+	}
+	srv-glduk-sub1 {
+		type audio
+		bitrate 112
+		id 6
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10006"
+	}
+	srv-gh70-sub1 {
+		type audio
+		bitrate 80
+		id 7
+		protection 5
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10007"
+	}
+	srv-gh80-sub1 {
+		type audio
+		bitrate 112
+		id 8
+		protection 5
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10008"
+	}
+	srv-kssuk-sub1 {
+		type audio
+		bitrate 112
+		id 9
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10009"
+	}
+	srv-lbcn-sub1 {
+		type audio
+		bitrate 80
+		id 10
+		protection 3
+		inputproto zmq
+		zmq-buffer 40
+		zmq-prebuffering 20
+		inputuri "tcp://*:10010"
+	}
+}
+components {
+	comp-abs {
+		service srv-abs
+		subchannel srv-abs-sub1
+	}
+	comp-capuk {
+		service srv-capuk
+		subchannel srv-capuk-sub1
+	}
+	comp-capdnc {
+		service srv-capdnc
+		subchannel srv-capdnc-sub1
+	}
+	comp-capxta {
+		service srv-capxta
+		subchannel srv-capxta-sub1
+	}
+	comp-class {
+		service srv-class
+		subchannel srv-class-sub1
+	}
+	comp-glduk {
+		service srv-glduk
+		subchannel srv-glduk-sub1
+	}
+	comp-gh70 {
+		service srv-gh70
+		subchannel srv-gh70-sub1
+	}
+	comp-gh80 {
+		service srv-gh80
+		subchannel srv-gh80-sub1
+	}
+	comp-kssuk {
+		service srv-kssuk
+		subchannel srv-kssuk-sub1
+	}
+	comp-lbcn {
+		service srv-lbcn
+		subchannel srv-lbcn-sub1
+	}
+}
+outputs {
+	throttle "simul://"
+	;net "tcp://*:9202"
+	zmq "zmq+tcp://*:10202"
+}

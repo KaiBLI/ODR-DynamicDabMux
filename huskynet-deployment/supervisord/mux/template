@@ -1,0 +1,19 @@
+[program:enc-srv1]
+# DAB encoding using odr-audioenc
+command=/usr/local/bin/odr-audioenc -v [URL of audio stream] -C 200 -b 64 -r 48000 -c 2 -o tcp://localhost:59001 -D -L --audio-resampler=samplerate -L --src-converter-type=1 -p 58 -P /tmp/srv1-pad.fifo
+autostart=true
+autorestart=true
+startretries=100
+priority=10
+stderr_logfile=/var/log/supervisor/enc-srv1.log
+stdout_logfile=/var/log/supervisor/enc-srv1.log
+
+[program:pad-srv1]
+# PAD encoding using odr-padenc
+command=/usr/local/bin/odr-padenc -o /tmp/srv1-pad.fifo -p 58 -t /home/[UserID]/PAD/srv1/DLS/DLS1.txt -d /home/[UserID]/PAD/srv1/MOT
+autostart=true
+autorestart=true
+startretries=100
+priority=10
+stderr_logfile=/var/log/supervisor/pad-srv1.log
+stdout_logfile=/var/log/supervisor/pad-srv1.log

@@ -1,0 +1,195 @@
+general {
+	dabmode 1
+}
+ensemble {
+	id 0xaffb
+	ecc 0xa1 ; Extended Country Code	
+	local-time-offset auto
+	international-table 1
+	label "KRHK Blaine DAB2"
+	shortlabel "KRHK D2"
+}
+services {
+	srv-cbc1 { 
+		label "CBC Radio 1"
+		shortlabel "CBC R1"
+		pty 9
+	}
+	srv-cbc2 { 
+		label "CBC Music"
+		shortlabel "CBC Mus"
+		pty 10
+	}
+	srv-ckpk { 
+		label "CKPK The Peak"
+		shortlabel "CKPK"
+		pty 10
+	}
+	srv-cqhm { 
+		label "CQHM Move 103.5"
+		shortlabel "CQHM"
+		pty 10
+	}
+	srv-chlg { 
+		label "CHLG The Breeze"
+		shortlabel "CHLG"
+		pty 10
+	}
+	srv-cfmi { 
+		label "CFMI Rock 101"
+		shortlabel "CFMI"
+		pty 11
+	}
+	srv-ciwv { 
+		label "CIWV Wave 98.3"
+		shortlabel "CIWV"
+		pty 10
+	}
+	srv-cfox { 
+		label "CFOX Wrld Famous"
+		shortlabel "CFOX"
+		pty 10
+	}
+	srv-cjax { 
+		label "CJAX Jack 96.9"
+		shortlabel "CJAX"
+		pty 10
+	}
+	srv-cjjr { 
+		label "CJJR JR Country"
+		shortlabel "CJJR"
+		pty 25
+	}
+}
+subchannels {
+	srv-cbc1-sub1 {
+		type audio
+		bitrate 80
+		id 1
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14001"
+	}
+	srv-cbc2-sub1 {
+		type audio
+		bitrate 64
+		id 2
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14002"
+	}
+	srv-ckpk-sub1 {
+		type audio
+		bitrate 64
+		id 4
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14004"
+	}
+	srv-cqhm-sub1 {
+		type audio
+		bitrate 64
+		id 5
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14005"
+	}
+	srv-chlg-sub1 {
+		type audio
+		bitrate 48
+		id 6
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14006"
+	}
+	srv-cfmi-sub1 {
+		type audio
+		bitrate 48
+		id 7
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14007"
+	}
+	srv-ciwv-sub1 {
+		type audio
+		bitrate 80
+		id 8
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14008"
+	}
+	srv-cfox-sub1 {
+		type audio
+		bitrate 80
+		id 9
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14009"
+	}
+	srv-cjax-sub1 {
+		type audio
+		bitrate 80
+		id 10
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14010"
+	}
+	srv-cjjr-sub1 {
+		type audio
+		bitrate 80
+		id 11
+		protection 3
+		inputproto edi
+		inputuri "tcp://*:14011"
+	}
+}
+components {
+	comp-cbc1 {
+		service srv-cbc1
+		subchannel srv-cbc1-sub1
+	}
+	comp-cbc2 {
+		service srv-cbc2
+		subchannel srv-cbc2-sub1
+	}
+	comp-ckpk {
+		service srv-ckpk
+		subchannel srv-ckpk-sub1
+	}
+	comp-cqhm {
+		service srv-cqhm
+		subchannel srv-cqhm-sub1
+	}
+	comp-chlg {
+		service srv-chlg
+		subchannel srv-chlg-sub1
+	}
+	comp-cfmi {
+		service srv-cfmi
+		subchannel srv-cfmi-sub1
+	}
+	comp-ciwv {
+		service srv-ciwv
+		subchannel srv-ciwv-sub1
+	}
+	comp-cfox {
+		service srv-cfox
+		subchannel srv-cfox-sub1
+	}
+	comp-cjax {
+		service srv-cjax
+		subchannel srv-cjax-sub1
+	}
+	comp-cjjr {
+		service srv-cjjr
+		subchannel srv-cjjr-sub1
+	}
+}
+outputs {
+	throttle "simul://"
+	net "tcp://*:9206"
+	zeromq {
+	endpoint "tcp://*:10206"
+	allowmetadata true
+	}	
+}

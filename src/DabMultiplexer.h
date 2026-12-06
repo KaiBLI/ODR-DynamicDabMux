@@ -32,11 +32,14 @@
 #include "dabOutput/dabOutput.h"
 #include "edioutput/Transport.h"
 #include "fig/FIGCarousel.h"
+#include "fig/FIGCarouselPriority.h"
+#include "fig/FIGSchedulerType.h"
 #include "MuxElements.h"
 #include "RemoteControl.h"
 #include "ClockTAI.h"
 #include <vector>
 #include <memory>
+#include <optional>
 #include <string>
 #include <memory>
 #include <boost/property_tree/ptree.hpp>
@@ -88,10 +91,7 @@ class DabMultiplexerConfig {
 
 class DabMultiplexer : public RemoteControllable {
     public:
-        DabMultiplexer(DabMultiplexerConfig& config);
-        DabMultiplexer(const DabMultiplexer& other) = delete;
-        DabMultiplexer& operator=(const DabMultiplexer& other) = delete;
-        virtual ~DabMultiplexer();
+        DabMultiplexer(DabMultiplexerConfig& config, ClockTAI& clock_tai);
 
         void prepare(bool require_tai_clock);
 
@@ -115,7 +115,7 @@ class DabMultiplexer : public RemoteControllable {
         void prepare_services_components();
         void prepare_data_inputs();
 
-        void reload_linkagesets();
+        void reload_linking();
 
         DabMultiplexerConfig& m_config;
 
@@ -128,7 +128,18 @@ class DabMultiplexer : public RemoteControllable {
         std::shared_ptr<dabEnsemble> ensemble;
 
         bool m_tai_clock_required = false;
-        ClockTAI m_clock_tai;
+        ClockTAI& m_clock_tai;
 
-        FIC::FIGCarousel fig_carousel;
+        /* FIG Carousel - supports classic and priority schedulers
+         *
+         * Only one of these will be instantiated based on config.
+         * The scheduler type is determined by ensemble->fic_scheduler
+         * which is set during config parsing in prepare().
+         */
+        FIC::FIGSchedulerType m_scheduler_type = FIC::FIGSchedulerType::Classic;
+        std::optional<FIC::FIGCarousel> m_fig_carousel_classic;
+        std::optional<FIC::FIGCarouselPriority> m_fig_carousel_priority;
+
+        /* Helper method for FIG carousel write_fibs */
+        size_t fig_carousel_write_fibs(uint8_t* buf, uint64_t current_frame, bool fib3_present);
 };

@@ -385,8 +385,8 @@ void Edi::m_run()
                         }
 
                         if (not packet.buffer.empty()) {
-                            EdiDecoder::Packet p(move(packet.buffer));
-                            m_sti_decoder.push_packet(p);
+                            EdiDecoder::Packet p(std::move(packet.buffer));
+                            m_sti_decoder.push_packet(std::move(p));
                         }
                         else {
                             this_thread::sleep_for(chrono::milliseconds(12));
@@ -433,7 +433,7 @@ void Edi::m_new_sti_frame_callback(EdiDecoder::sti_frame_t&& sti) {
         // We should not wait here, because we want the complete input buffering
         // happening inside m_frames. Using the blocking function is only a protection
         // against runaway memory usage if something goes wrong in the consumer.
-        m_frames.push_wait_if_full(move(sti), m_max_frames_overrun * 2);
+        m_frames.push_wait_if_full(std::move(sti), m_max_frames_overrun * 2);
     }
 }
 
@@ -512,17 +512,17 @@ const std::string Edi::get_parameter(const std::string& parameter) const
 const json::map_t Edi::get_all_values() const
 {
     json::map_t map;
-    map["buffer"].v = m_max_frames_overrun;
-    map["prebuffering"].v = m_num_frames_prebuffering;
+    map["buffer"] = m_max_frames_overrun.load();
+    map["prebuffering"] = m_num_frames_prebuffering.load();
     switch (getBufferManagement()) {
         case Inputs::BufferManagement::Prebuffering:
-            map["buffermanagement"].v = "prebuffering";
+            map["buffermanagement"] = "prebuffering";
             break;
         case Inputs::BufferManagement::Timestamped:
-            map["buffermanagement"].v = "timestamped";
+            map["buffermanagement"] = "timestamped";
             break;
     }
-    map["tistdelay"].v = m_tist_delay.count();
+    map["tistdelay"] = m_tist_delay.count();
     return map;
 }
 

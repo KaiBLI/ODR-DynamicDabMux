@@ -3,7 +3,7 @@
    2011, 2012 Her Majesty the Queen in Right of Canada (Communications
    Research Center Canada)
 
-   Copyright (C) 2024
+   Copyright (C) 2025
    Matthias P. Braendli, matthias.braendli@mpb.li
 
    Implementation of the FIG carousel to schedule the FIGs into the
@@ -43,8 +43,9 @@ namespace FIC {
 
 class FIGCarouselElement {
     public:
-        IFIG* fig;
-        int   deadline; // unit: ms
+        FIGCarouselElement(IFIG *fig,
+                double correction_factor,
+                double with_fig_correction_factor);
 
         void reduce_deadline();
         void increase_deadline();
@@ -53,7 +54,15 @@ class FIGCarouselElement {
          * deadline was recalculated */
         bool check_deadline();
 
+        int deadline() const { return m_deadline; }
+        IFIG* fig() const { return m_fig; }
+
     private:
+        IFIG*    m_fig;
+        double   m_correction_factor;
+        bool     m_with_fig_correction_factor;
+        int      m_deadline = 0; // unit: ms
+
         FIG_rate m_last_rate = FIG_rate::A;
 };
 
@@ -69,7 +78,8 @@ class FIGCarousel {
     public:
         FIGCarousel(
                 std::shared_ptr<dabEnsemble> ensemble,
-                FIGRuntimeInformation::get_time_func_t getTimeFunc);
+                FIGRuntimeInformation::get_time_func_t getTimeFunc,
+                bool with_fig_correction_factor);
 
         /* Write all FIBs to the buffer, including correct padding and crc.
          * Returns number of bytes written.
@@ -82,12 +92,20 @@ class FIGCarousel {
                 uint64_t current_frame,
                 bool fib3_present);
 
+        double get_rate_correction() const;
+        void set_rate_correction(double factor);
+
     private:
         size_t carousel(int fib, uint8_t *buf, size_t bufsize, uint64_t current_frame);
 
         void load_and_allocate(IFIG& fig, FIBAllocation fib);
 
-        std::unordered_set<std::string> m_missed_deadlines;
+        // In highly loaded ensembles, nominal repetition rates
+        // cannot be respected. Increase this correction factor
+        // to allow longer deadlines.
+        double correction_factor = 1;
+
+        bool with_fig_correction_factor = false;
 
         FIGRuntimeInformation m_rti;
 
@@ -114,6 +132,7 @@ class FIGCarousel {
         FIG1_5 m_fig1_5;
         FIG0_18 m_fig0_18;
         FIG0_19 m_fig0_19;
+        FIG0_20 m_fig0_20;
         FIG0_21 m_fig0_21;
         FIG0_24 m_fig0_24;
         FIG2_0 m_fig2_0;

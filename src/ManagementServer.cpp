@@ -2,7 +2,7 @@
    Copyright (C) 2009 Her Majesty the Queen in Right of Canada (Communications
    Research Center Canada)
 
-   Copyright (C) 2025
+   Copyright (C) 2026
    Matthias P. Braendli, matthias.braendli@mpb.li
 
     http://www.opendigitalradio.org
@@ -147,9 +147,13 @@ void ManagementServer::unregister_input(std::string id)
 }
 
 // outputs will never disappear, no need to have a "remove" logic
-void ManagementServer::update_edi_tcp_output_stat(uint16_t listen_port, size_t num_connections)
+void ManagementServer::update_edi_tcp_output_stat(
+        uint16_t listen_port,
+        const std::vector<Socket::TCPConnection::stats_t>& stats)
 {
-    m_output_stats[listen_port] = num_connections;
+    unique_lock<mutex> lock(m_statsmutex);
+
+    m_output_stats[listen_port] = stats;
 }
 
 bool ManagementServer::isInputRegistered(std::string& id)
@@ -165,82 +169,113 @@ bool ManagementServer::isInputRegistered(std::string& id)
     return true;
 }
 
-std::string ManagementServer::get_input_config_json()
+std::string ManagementServer::get_json_stats_for_http(std::optional<int64_t> clocktai_expires_at) const
 {
-    unique_lock<mutex> lock(m_statsmutex);
+    json::map_t j;
 
-    std::ostringstream ss;
-    ss << "{ \"config\" : [\n";
+    j["version"] = VERSION;
+    j["global_input_state"] = std::nullopt; // TODO
 
-    std::map<std::string,InputStat*>::iterator iter;
-    int i = 0;
-    for (iter = m_input_stats.begin(); iter != m_input_stats.end();
-            ++iter, i++)
-    {
-        std::string id = iter->first;
+    using namespace chrono;
+    j["process_startup_time"] = duration_cast<seconds>(m_startup_time_sys.time_since_epoch()).count();
+    j["process_uptime"] = duration_cast<seconds>(steady_clock::now() - m_startup_time).count();
+    j["num_frames"] = m_frames;
 
-        if (i > 0) {
-            ss << ", ";
-        }
-
-        ss << " \"" << id << "\" ";
+    if (clocktai_expires_at) {
+        j["clock_tai_expiry"] = *clocktai_expires_at;
+    }
+    else {
+        j["clock_tai_expiry"] = std::nullopt;
     }
 
-    ss << "] }\n";
+    j["inputs"] = get_input_values();
+    auto ov = get_output_values();
+    j["outputs"] = ov.values;
+    j["num_output_connections"] = ov.total_num_connections;
 
-    return ss.str();
+    json::map_t fic;
+    json::map_t counter_per_fig;
+    for (const auto& fig_counter : m_figs_missed_deadline_counters) {
+        counter_per_fig[fig_counter.first] = fig_counter.second;
+    }
+    fic["num_fig_deadlines_missed"] = counter_per_fig;
+    j["fic"] = fic;
+
+    return json::map_to_json(j);
 }
 
-std::string ManagementServer::get_input_values_json()
+void ManagementServer::set_startup_time()
 {
-    unique_lock<mutex> lock(m_statsmutex);
-
-    std::ostringstream ss;
-    ss << "{ \"values\" : {\n";
-
-    int i = 0;
-    for (auto iter = m_input_stats.begin(); iter != m_input_stats.end();
-            ++iter, i++)
-    {
-        const std::string& id = iter->first;
-        InputStat* stats = iter->second;
-
-        if (i > 0) {
-            ss << " ,\n";
-        }
-
-        ss << " \"" << id << "\" : ";
-        ss << stats->encodeValuesJSON();
-    }
-
-    ss << "}\n}\n";
-
-    return ss.str();
+    m_startup_time = std::chrono::steady_clock::now();
+    m_startup_time_sys = std::chrono::system_clock::now();
 }
 
-std::string ManagementServer::get_output_values_json()
+void ManagementServer::set_num_frames(size_t frames)
+{
+    m_frames = frames;
+}
+
+void ManagementServer::fig_deadline_missed(const std::string& fig_type_ext)
+{
+    m_figs_missed_deadline_counters[fig_type_ext]++;
+}
+
+json::map_t ManagementServer::get_input_config_json()
 {
     unique_lock<mutex> lock(m_statsmutex);
 
-    std::ostringstream ss;
-    ss << "{ \"output_values\" : {\n";
-
-    int i = 0;
-    for (auto iter = m_output_stats.begin(); iter != m_output_stats.end();
-            ++iter, i++)
-    {
-        auto listen_port = iter->first;
-        auto num_connections = iter->second;
-        if (i > 0) {
-            ss << " ,\n";
-        }
-        ss << " \"edi_tcp_" << listen_port << "\" : { \"num_connections\": " <<
-            num_connections << "} ";
+    std::vector<json::value_t> v;
+    for (const auto& stat : m_input_stats) {
+        json::value_t id = stat.first;
+        v.emplace_back(id);
     }
 
-    ss << "}\n}\n";
+    json::map_t j;
+    j["config"] = v;
+    return j;
+}
 
-    return ss.str();
+json::map_t ManagementServer::get_input_values() const
+{
+    unique_lock<mutex> lock(m_statsmutex);
+
+    json::map_t j;
+    for (const auto& stat : m_input_stats) {
+        const std::string& id = stat.first;
+        InputStat* stats = stat.second;
+
+        j[id] = stats->encodeValues();
+    }
+    return j;
+}
+
+ManagementServer::output_stats ManagementServer::get_output_values() const
+{
+    unique_lock<mutex> lock(m_statsmutex);
+
+    output_stats ret;
+
+    for (const auto& stat : m_output_stats) {
+        auto listen_port = stat.first;
+        auto output_stats = stat.second;
+
+        ret.total_num_connections += output_stats.size();
+
+        string key = "edi_tcp_" + to_string(listen_port);
+        json::map_t o;
+        o["num_connections"] = output_stats.size();
+
+        vector<json::value_t> remote_addresses;
+        for (const auto& s : output_stats) {
+            remote_addresses.emplace_back(s.remote_address.to_string());
+        }
+        o["remote_addresses"] = remote_addresses;
+
+        ret.values[key] = std::move(o);
+    }
+
+
+    return ret;
 }
 
 ManagementServer::ManagementServer() :
@@ -269,13 +304,13 @@ void ManagementServer::open(int listenport)
 
 void ManagementServer::restart()
 {
-    m_restarter_thread = thread(&ManagementServer::restart_thread, this, 0);
+    m_restarter_thread = thread(&ManagementServer::restart_thread, this);
 }
 
 // This runs in a separate thread, because
 // it would take too long to be done in the main loop
 // thread.
-void ManagementServer::restart_thread(long)
+void ManagementServer::restart_thread()
 {
     m_running = false;
 
@@ -346,13 +381,18 @@ void ManagementServer::handle_message(zmq::message_t& zmq_message)
                 << "}\n";
         }
         else if (data == "config") {
-            answer << get_input_config_json();
+            answer << json::map_to_json(get_input_config_json());
         }
         else if (data == "values") {
-            answer << get_input_values_json();
+            json::map_t root;
+            root["values"] = get_input_values();
+            answer << json::map_to_json(root);
         }
         else if (data == "output_values") {
-            answer << get_output_values_json();
+            json::map_t root;
+            auto ov = get_output_values();
+            root["output_values"] = ov.values;
+            answer << json::map_to_json(root);
         }
         else if (data == "getptree") {
             unique_lock<mutex> lock(m_configmutex);
@@ -400,7 +440,7 @@ void InputStat::registerAtServer()
     get_mgmt_server().register_input(this);
 }
 
-void InputStat::notifyBuffer(long bufsize)
+void InputStat::notifyBuffer(uint64_t bufsize)
 {
     unique_lock<mutex> lock(m_mutex);
 
@@ -514,10 +554,8 @@ void InputStat::notifyVersion(const std::string& version, uint32_t uptime_s)
     m_uptime_s = uptime_s;
 }
 
-std::string InputStat::encodeValuesJSON()
+json::map_t InputStat::encodeValues()
 {
-    std::ostringstream ss;
-
     const int16_t int16_max = std::numeric_limits<int16_t>::max();
 
     unique_lock<mutex> lock(m_mutex);
@@ -556,8 +594,8 @@ std::string InputStat::encodeValuesJSON()
         }
     }
 
-    long min_fill_buffer = MIN_FILL_BUFFER_UNDEF;
-    long max_fill_buffer = 0;
+    uint64_t min_fill_buffer = MIN_FILL_BUFFER_UNDEF;
+    uint64_t max_fill_buffer = 0;
     if (not m_buffer_fill_stats.empty()) {
         const auto& buffer_min_max_fill = minmax_element(
                 m_buffer_fill_stats.begin(), m_buffer_fill_stats.end(),
@@ -584,41 +622,39 @@ std::string InputStat::encodeValuesJSON()
          pos++;
     }
 
-    ss <<
-    "{ \"inputstat\" : {"
-        "\"min_fill\": " << min_fill_buffer << ", "
-        "\"max_fill\": " << max_fill_buffer << ", "
-        "\"peak_left\": " << to_dB(peak_left_short) << ", "
-        "\"peak_right\": " << to_dB(peak_right_short) << ", "
-        "\"peak_left_slow\": " << to_dB(peak_left) << ", "
-        "\"peak_right_slow\": " << to_dB(peak_right) << ", "
-        "\"num_underruns\": " << m_num_underruns << ", "
-        "\"num_overruns\": " << m_num_overruns << ", "
-        "\"last_tist_offset\": " << m_last_tist_offset << ", "
-        "\"version\": \"" << version << "\", "
-        "\"uptime\": " << m_uptime_s << ", "
-        ;
+    json::map_t inputstat;
+    inputstat["min_fill"] = min_fill_buffer;
+    inputstat["max_fill"] = max_fill_buffer;
+    inputstat["peak_left"] = to_dB(peak_left_short);
+    inputstat["peak_right"] = to_dB(peak_right_short);
+    inputstat["peak_left_slow"] = to_dB(peak_left);
+    inputstat["peak_right_slow"] = to_dB(peak_right);
+    inputstat["num_underruns"] = m_num_underruns;
+    inputstat["num_overruns"] = m_num_overruns;
+    inputstat["last_tist_offset"] = m_last_tist_offset;
+    inputstat["version"] = version;
+    inputstat["uptime"] = m_uptime_s;
+    inputstat["state"] = "";
 
-    ss << "\"state\": ";
-
+    string state;
     switch (determineState()) {
         case input_state_t::NoData:
-            ss << "\"NoData (1)\"";
+            inputstat["state"] = "NoData (1)";
             break;
         case input_state_t::Unstable:
-            ss << "\"Unstable (2)\"";
+            inputstat["state"] = "Unstable (2)";
             break;
         case input_state_t::Silence:
-            ss << "\"Silent (3)\"";
+            inputstat["state"] = "Silent (3)";
             break;
         case input_state_t::Streaming:
-            ss << "\"Streaming (4)\"";
+            inputstat["state"] = "Streaming (4)";
             break;
     }
 
-    ss << " } }";
-
-    return ss.str();
+    json::map_t ret;
+    ret["inputstat"] = inputstat;
+    return ret;
 }
 
 input_state_t InputStat::determineState()

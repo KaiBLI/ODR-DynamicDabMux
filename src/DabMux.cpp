@@ -3,7 +3,7 @@
    2011, 2012 Her Majesty the Queen in Right of Canada (Communications
    Research Center Canada)
 
-   Copyright (C) 2022
+   Copyright (C) 2025
    Matthias P. Braendli, matthias.braendli@mpb.li
 
     http://www.opendigitalradio.org
@@ -51,6 +51,7 @@
 #include "ManagementServer.h"
 #include "Log.h"
 #include "RemoteControl.h"
+#include "webserver.h"
 
 using namespace std;
 using boost::property_tree::ptree;
@@ -172,6 +173,8 @@ int main(int argc, char *argv[])
             throw MuxInitException(e.what());
         }
 
+        get_mgmt_server().set_startup_time();
+
         /* Enable Logging to syslog conditionally */
         if (mux_conf.pt.get<bool>("general.syslog", false)) {
             etiLog.register_backend(std::make_shared<LogToSyslog>());
@@ -203,6 +206,30 @@ int main(int argc, char *argv[])
         /* Management: stats and config server */
         get_mgmt_server().open(mgmtserverport);
 
+        std::optional<WebServer> webserver;
+        auto http_listen_on = mux_conf.pt.get<string>("general.http-stats-listen-on", "127.0.0.1");
+        auto http_port = mux_conf.pt.get<int>("general.http-stats-port", 0);
+        if (http_port < 0 or http_port > 65535) {
+            etiLog.level(error) << "http-stats-port must be between o and 65535!";
+            return 1;
+        }
+
+        if (http_port) {
+            string index_text = "This is ODR-DabMux " VERSION;
+
+            char hostname[255];
+            if (gethostname(hostname, 255) == 0) {
+                index_text += " running on ";
+                index_text += hostname;
+            }
+            else {
+                etiLog.level(warn) << "Failed to get hostname " << strerror(errno);
+            }
+
+            etiLog.level(info) << "Starting webserver at " << http_listen_on << ":" << http_port;
+            webserver.emplace(http_listen_on, http_port, index_text);
+        }
+
         /************** READ REMOTE CONTROL PARAMETERS *************/
         int telnetport = mux_conf.pt.get<int>("remotecontrol.telnetport", 0);
         if (telnetport != 0) {
@@ -216,7 +243,18 @@ int main(int argc, char *argv[])
             rcs.add_controller(rc);
         }
 
-        DabMultiplexer mux(mux_conf);
+        const int tai_clock_offset = mux_conf.pt.get<int>("general.tai_clock_offset", 0);
+        const string tai_bulletins = mux_conf.pt.get("general.tai_clock_bulletins", "");
+        ClockTAI clock_tai;
+        if (tai_clock_offset > 0) {
+            clock_tai.init(tai_clock_offset);
+        }
+        else {
+            clock_tai.init(tai_bulletins);
+        }
+        rcs.enrol(&clock_tai);
+
+        DabMultiplexer mux(mux_conf, clock_tai);
 
         etiLog.level(info) <<
                 PACKAGE_NAME << " " <<
@@ -478,6 +516,8 @@ int main(int argc, char *argv[])
             if (currentFrame % 10 == 0) {
                 ManagementServer& mgmt_server = get_mgmt_server();
 
+                mgmt_server.set_num_frames(currentFrame);
+
                 if (mgmt_server.fault_detected()) {
                     etiLog.level(warn) <<
                         "Detected Management Server fault, restarting it";
@@ -485,6 +525,10 @@ int main(int argc, char *argv[])
                 }
 
                 mgmt_server.update_ptree(mux_conf.pt);
+
+                if (webserver) {
+                    webserver->update_stats_json(mgmt_server.get_json_stats_for_http(clock_tai.expires_at()));
+                }
             }
         }
     }

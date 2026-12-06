@@ -46,11 +46,13 @@
 
 #pragma once
 
+#include "Json.h"
 #ifdef HAVE_CONFIG_H
 #   include "config.h"
 #endif
 
 #include "zmq.hpp"
+#include "Socket.h"
 #include <string>
 #include <map>
 #include <atomic>
@@ -99,13 +101,13 @@ class InputStat
 
         /* This function is called for every frame read by
          * the multiplexer */
-        void notifyBuffer(long bufsize);
+        void notifyBuffer(uint64_t bufsize);
         void notifyTimestampOffset(double offset);
         void notifyPeakLevels(int peak_left, int peak_right);
         void notifyUnderrun();
         void notifyOverrun();
         void notifyVersion(const std::string& version, uint32_t uptime_s);
-        std::string encodeValuesJSON();
+        json::map_t encodeValues();
         input_state_t determineState();
 
     private:
@@ -119,7 +121,7 @@ class InputStat
         // can calculate the correct state from it.
         struct fill_stat_t {
             std::chrono::time_point<std::chrono::steady_clock> timestamp;
-            long bufsize;
+            uint64_t bufsize;
         };
         std::deque<fill_stat_t> m_buffer_fill_stats;
 
@@ -169,7 +171,9 @@ class ManagementServer
         void register_input(InputStat* is);
         void unregister_input(std::string id);
 
-        void update_edi_tcp_output_stat(uint16_t listen_port, size_t num_connections);
+        void update_edi_tcp_output_stat(
+                uint16_t listen_port,
+                const std::vector<Socket::TCPConnection::stats_t>& stats);
 
         /* Load a ptree given by the management server.
          *
@@ -185,8 +189,16 @@ class ManagementServer
         bool fault_detected() const { return m_fault; }
         void restart();
 
+        std::string get_json_stats_for_http(std::optional<int64_t> clocktai_expires_at) const;
+
+        void set_startup_time();
+        void set_num_frames(size_t frames);
+
+        void fig_deadline_missed(const std::string& fig_type_ext);
+
+
     private:
-        void restart_thread(long);
+        void restart_thread();
 
         /******* Server ******/
         zmq::context_t m_zmq_context;
@@ -206,28 +218,40 @@ class ManagementServer
         std::thread m_restarter_thread;
 
         /******* Statistics Data ********/
+        std::chrono::steady_clock::time_point m_startup_time;
+        std::chrono::system_clock::time_point m_startup_time_sys;
+        size_t m_frames = 0;
+
         std::map<std::string, InputStat*> m_input_stats;
 
         // Holds information about EDI/TCP outputs
-        std::map<uint16_t /* port */, size_t /* num_connections */> m_output_stats;
+        std::map<uint16_t /* port */,
+            std::vector<Socket::TCPConnection::stats_t>> m_output_stats;
+
+        // Counters for FIGs for which rate could not be respected
+        std::unordered_map<std::string, size_t> m_figs_missed_deadline_counters;
 
         /* Return a description of the configuration that will
          * allow to define what graphs to be created
          *
          * returns: a JSON encoded configuration
          */
-        std::string get_input_config_json();
+        json::map_t get_input_config_json();
 
         /* Return the values for the statistics as defined in the configuration
          *
          * returns: JSON encoded statistics
          */
-        std::string get_input_values_json();
+        json::map_t get_input_values() const;
 
-        std::string get_output_values_json();
+        struct output_stats {
+            json::map_t values;
+            size_t total_num_connections = 0;
+        };
+        output_stats get_output_values() const;
 
         // mutex for accessing the map
-        std::mutex m_statsmutex;
+        mutable std::mutex m_statsmutex;
 
         /******** Configuration Data *******/
         std::mutex m_configmutex;

@@ -43,11 +43,13 @@ general {
     ;
     ; If it cannot load this information, ODR-DabMux cannot start up!
     ;
-    ; If your system doesn't have access to internet, you have to take care
-    ; to create the file before ODR-DabMux startup. Get it from
+    ; If your system doesn't have access to internet, you can either:
+    ; 1. Create the file before ODR-DabMux startup. Get it from
     ; https://raw.githubusercontent.com/eggert/tz/master/leap-seconds.list
     ; and save it to
     ; /var/tmp/odr-dabmux-leap-seconds.cache
+    ;
+    ; 2. Do not set tai_clock_bulletins, set tai_clock_offset to the value you want to use
     ;
     ; ODR-DabMux will start up even with an expired bulletin in cache, but will
     ; output a warning.
@@ -67,7 +69,9 @@ general {
     ;
     ; Through RC, use `set clocktai url <LIST_OF_URLS>` to change the URLs used to download the bulletin
     ; during runtime.
-    ; You may also override the bulletin using `set clocktai tai_utc_offset 37` to set a TAI-UTC offset manually.
+    ; You may also override the bulletin using `set clocktai tai_utc_offset 37` in RC,
+    ; or setting tai_clock_offset in the config to set the TAI-UTC offset manually.
+    ;tai_clock_offset 37
     ;
     ; You may also use a file:// URL if you take care of updating the file
     ; yourself and store it locally.
@@ -81,11 +85,31 @@ general {
     ; is not started.
     managementport 12720
 
+    ; Stats can also be retrieved over HTTP /stats.json
+    ; Uncomment the following lines to enable the HTTP server
+    ;http-stats-port 12721
+    ;http-stats-listen-on 127.0.0.1
+
     ; At startup, run the command and abort if is it not returning 0.
     ; This may be a script. Useful for checking if the NTP client on your
     ; system has had time to setup the clock.
     ;startupcheck "chronyc waitsync 10 0.01"
     ;startupcheck "ntp-wait -fv"
+
+    ;fic-scheduler classic
+    ; Select the default Earliest Deadline First scheduler that is used since ODR-DabMux v1.0.0
+    ;
+    ;fic-scheduler classic-rate-tuning
+    ; Select the default Earliest Deadline First scheduler that is used since ODR-DabMux v1.0.0, modified
+    ; with per-FIG correction factors.
+    ;
+    ; Both classic FIC schedulers support the fic-repetition-correction option to reduce overall repetition rates
+    ; for high service count ensembles. e.g. slow down by a factor x1.5
+    ;fic-repetition-correction 1.5
+    ;
+    ;
+    ;fic-scheduler priority
+    ; Select the Maxxwave priority tree round-robin FIC scheduler that seems to respect repetition rates >40 services
 }
 
 remotecontrol {

@@ -38,19 +38,6 @@
 
 using namespace std;
 
-static vector<string> split_pipe_separated_string(const std::string& s)
-{
-    stringstream ss;
-    ss << s;
-
-    string elem;
-    vector<string> components;
-    while (getline(ss, elem, '|')) {
-        components.push_back(elem);
-    }
-    return components;
-}
-
 uint64_t MuxTime::init(uint32_t tist_at_fct0_ms, double tist_offset)
 {
     // Things we must guarantee, up to granularity of 24ms:
@@ -153,24 +140,17 @@ void DabMultiplexerConfig::read(const std::string& filename)
     }
 }
 
-DabMultiplexer::DabMultiplexer(DabMultiplexerConfig& config) :
+DabMultiplexer::DabMultiplexer(DabMultiplexerConfig& config, ClockTAI& clock_tai) :
     RemoteControllable("mux"),
     m_config(config),
     m_time(),
     ensemble(std::make_shared<dabEnsemble>()),
-    m_clock_tai(split_pipe_separated_string(m_config.pt.get("general.tai_clock_bulletins", ""))),
-    fig_carousel(ensemble, [&]() { return m_time.get_milliseconds_seconds(); })
+    m_clock_tai(clock_tai)
 {
     RC_ADD_PARAMETER(frames, "Show number of frames generated [read-only]");
     RC_ADD_PARAMETER(tist_offset, "Configured tist-offset");
-    RC_ADD_PARAMETER(reload_linkagesets, "Write 1 to this parameter to trigger a reload of the linkage sets from the config [write-only]");
-
-    rcs.enrol(&m_clock_tai);
-}
-
-DabMultiplexer::~DabMultiplexer()
-{
-    rcs.remove_controllable(&m_clock_tai);
+    RC_ADD_PARAMETER(reload_linking, "Write 1 to this parameter to trigger a reload of the linkage sets, frequency info and other-services from the config [write-only]");
+    RC_ADD_PARAMETER(fic_repetition_correction, "In highly loaded ensembles, nominal repetition rates cannot be respected. Increase this correction factor to allow longer deadlines.");
 }
 
 void DabMultiplexer::set_edi_config(const edi::configuration_t& new_edi_conf)
@@ -184,6 +164,33 @@ void DabMultiplexer::set_edi_config(const edi::configuration_t& new_edi_conf)
 void DabMultiplexer::prepare(bool require_tai_clock)
 {
     parse_ptree(m_config.pt, ensemble);
+
+    /* Create the appropriate FIG carousel based on config.
+     * This must happen after parse_ptree() which sets ensemble->fic_scheduler
+     */
+    m_scheduler_type = ensemble->fic_scheduler;
+    auto time_func = [&]() { return m_time.get_milliseconds_seconds(); };
+
+    switch (m_scheduler_type) {
+        case FIC::FIGSchedulerType::Classic:
+            {
+                etiLog.level(info) << "Using classic FIG scheduler";
+                m_fig_carousel_classic.emplace(ensemble, time_func, false);
+                break;
+            }
+        case FIC::FIGSchedulerType::ClassicRateTuning:
+            {
+                etiLog.level(info) << "Using classic FIG scheduler with per-FIG rate tuning";
+                m_fig_carousel_classic.emplace(ensemble, time_func, true);
+                break;
+            }
+        case FIC::FIGSchedulerType::Priority:
+            {
+                etiLog.level(info) << "Using priority-based FIG scheduler";
+                m_fig_carousel_priority.emplace(ensemble, time_func);
+                break;
+            }
+    }
 
     rcs.enrol(this);
     rcs.enrol(ensemble.get());
@@ -284,6 +291,9 @@ void DabMultiplexer::prepare(bool require_tai_clock)
         ensemble->reconfig_counter = crc_tmp % 1024;
         etiLog.level(info) << "Calculated FIG 0/7 Count = " << ensemble->reconfig_counter;
     }
+
+    if (m_fig_carousel_classic)
+        m_fig_carousel_classic->set_rate_correction(m_config.pt.get<double>("general.fic-repetition-correction", 1.0));
 }
 
 
@@ -462,24 +472,64 @@ void DabMultiplexer::prepare_data_inputs()
     }
 }
 
-void DabMultiplexer::reload_linkagesets()
+void DabMultiplexer::reload_linking()
 {
     try {
         DabMultiplexerConfig new_conf;
         new_conf.read(m_config.config_file());
         if (new_conf.valid()) {
-            const auto pt_linking = new_conf.pt.get_child_optional("linking");
+
+            bool linkage_sets_valid = false;
             std::vector<std::shared_ptr<LinkageSet> > linkagesets;
-            parse_linkage(pt_linking, linkagesets);
 
-            etiLog.level(info) << "Validating " << linkagesets.size() << " new linkage sets.";
+            try {
+                const auto pt_linking = new_conf.pt.get_child_optional("linking");
+                parse_linkage(pt_linking, linkagesets);
 
-            if (ensemble->validate_linkage_sets(ensemble->services, linkagesets)) {
-                ensemble->linkagesets = linkagesets;
-                etiLog.level(info) << "Loaded new linkage sets.";
+                etiLog.level(info) << "Validating " << linkagesets.size() << " new linkage sets.";
+
+                linkage_sets_valid = ensemble->validate_linkage_sets(
+                        ensemble->services, linkagesets);
+                if (not linkage_sets_valid) {
+                    etiLog.level(warn) << "New linkage set validation failed";
+                }
             }
-            else {
-                etiLog.level(warn) << "New linkage set validation failed";
+            catch (const std::runtime_error& e)
+            {
+                etiLog.level(warn) << "Failed to validate new linkage sets: " << e.what();
+            }
+
+
+            bool freq_info_valid = false;
+            std::vector<FrequencyInformation> frequency_information;
+
+            try {
+                const auto pt_frequency_information = new_conf.pt.get_child_optional(
+                        "frequency_information");
+                parse_freq_info(pt_frequency_information, frequency_information);
+                freq_info_valid = true;
+            }
+            catch (const std::runtime_error& e)
+            {
+                etiLog.level(warn) << "Failed to validate new frequency info: " << e.what();
+            }
+
+            bool services_oe_valid = false;
+            std::vector<ServiceOtherEnsembleInfo> services_other_ensemble;
+
+            try {
+                const auto pt_other_services = new_conf.pt.get_child_optional("other-services");
+                parse_other_service_linking(pt_other_services, services_other_ensemble);
+                services_oe_valid = true;
+            }
+            catch (const std::runtime_error& e)
+            {
+                etiLog.level(warn) << "Failed to validate new services in other onsembles: " << e.what();
+            }
+
+            if (linkage_sets_valid and freq_info_valid and services_oe_valid) {
+                ensemble->set_linking_config(linkagesets, frequency_information, services_other_ensemble);
+                etiLog.level(info) << "Loaded new linkage sets and frequency info.";
             }
         }
     }
@@ -487,6 +537,17 @@ void DabMultiplexer::reload_linkagesets()
     {
         etiLog.level(warn) << "Failed to update linkage sets: " << e.what();
     }
+}
+
+/* Helper method for FIG carousel write_fibs - abstracts the scheduler type */
+size_t DabMultiplexer::fig_carousel_write_fibs(uint8_t* buf, uint64_t current_frame, bool fib3_present)
+{
+    if (m_fig_carousel_priority) {
+        return m_fig_carousel_priority->write_fibs(buf, current_frame, fib3_present);
+    } else if (m_fig_carousel_classic) {
+        return m_fig_carousel_classic->write_fibs(buf, current_frame, fib3_present);
+    }
+    return 0;
 }
 
 /*  Each call creates one ETI frame */
@@ -601,14 +662,12 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
      * if NST=0, FL=1+FICL words, FICL=24 or 32 depending on the mode.
      * The FL is given in words (4 octets), see ETS 300 799 5.3.6 for details
      */
-    unsigned short FLtmp = 1 + FICL + (fc->NST);
 
-    for (auto subchannel = ensemble->subchannels.begin();
-            subchannel != ensemble->subchannels.end();
-            ++subchannel) {
-        // Add STLsbch
-        FLtmp += (*subchannel)->getSizeWord();
-    }
+    uint16_t subchannel_sizes = 0;
+    for (const auto& subchannel : ensemble->subchannels)
+        subchannel_sizes += subchannel->getSizeWord();
+
+    const uint16_t FLtmp = 1 + FICL + (fc->NST) + subchannel_sizes;
 
     fc->setFrameLength(FLtmp);
     index = 8;
@@ -709,9 +768,9 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
     edi_tagDETI.fic_data = &etiFrame[index];
     edi_tagDETI.fic_length = FICL * 4;
 
-    // Insert all FIBs
+    // Insert all FIBs using the selected scheduler
     const bool fib3_present = (ensemble->transmission_mode == TransmissionMode_e::TM_III);
-    index += fig_carousel.write_fibs(&etiFrame[index], currentFrame, fib3_present);
+    index += fig_carousel_write_fibs(&etiFrame[index], currentFrame, fib3_present);
 
     /**********************************************************************
      ******  Input Data Reading *******************************************
@@ -852,8 +911,7 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
 
         for (const auto& stat : edi_sender->get_tcp_server_stats()) {
             get_mgmt_server().update_edi_tcp_output_stat(
-                    stat.listen_port,
-                    stat.stats.size());
+                    stat.listen_port, stat.stats);
         }
     }
 
@@ -897,8 +955,19 @@ void DabMultiplexer::set_parameter(const std::string& parameter,
     else if (parameter == "tist_offset") {
         m_time.set_tist_offset(std::stod(value));
     }
-    else if (parameter == "reload_linkagesets") {
-        reload_linkagesets();
+    else if (parameter == "reload_linking") {
+        reload_linking();
+    }
+    else if (parameter == "fic_repetition_correction") {
+        try {
+            if (m_fig_carousel_classic)
+                m_fig_carousel_classic->set_rate_correction(std::stod(value));
+        }
+        catch (const runtime_error& e) {
+            stringstream ss;
+            ss << "Error: " << e.what();
+            throw ParameterError(ss.str());
+        }
     }
     else {
         stringstream ss;
@@ -918,10 +987,20 @@ const std::string DabMultiplexer::get_parameter(const std::string& parameter) co
     else if (parameter == "tist_offset") {
         ss << m_time.tist_offset();
     }
-    else if (parameter == "reload_linkagesets") {
+    else if (parameter == "reload_linking") {
         ss << "Parameter '" << parameter <<
             "' is not write-only in controllable " << get_rc_name();
         throw ParameterError(ss.str());
+    }
+    else if (parameter == "fic_repetition_correction") {
+        if (m_fig_carousel_classic) {
+            ss << m_fig_carousel_classic->get_rate_correction();
+        }
+        else {
+            ss << "Parameter '" << parameter <<
+                "' is not exported when the FIG classic carousel isn't used" << get_rc_name();
+            throw ParameterError(ss.str());
+        }
     }
     else {
         ss << "Parameter '" << parameter <<
@@ -935,8 +1014,14 @@ const std::string DabMultiplexer::get_parameter(const std::string& parameter) co
 const json::map_t DabMultiplexer::get_all_values() const
 {
     json::map_t map;
-    map["frames"].v = currentFrame;
-    map["tist_offset"].v = m_time.tist_offset();
+    map["frames"] = currentFrame;
+    map["tist_offset"] = m_time.tist_offset();
+    if (m_fig_carousel_classic) {
+        map["fic_repetition_correction"] = m_fig_carousel_classic->get_rate_correction();
+    }
+    else {
+        map["fic_repetition_correction"] = std::nullopt;
+    }
     return map;
 }
 

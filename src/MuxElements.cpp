@@ -648,6 +648,17 @@ void DabService::set_parameter(const string& parameter, const string& value)
             throw ParameterError("Invalid value for ptysd, use static or dynamic");
         }
     }
+    else if (parameter == "hidden") {
+        if (value == "1") {
+            hidden_request = true;
+        }
+        else if (value == "0") {
+            hidden_request = false;
+        }
+        else {
+            throw ParameterError("Invalid value for hidden, use 1 or 0");
+        }
+    }
     else {
         stringstream ss;
         ss << "Parameter '" << parameter <<
@@ -668,6 +679,12 @@ const string DabService::get_parameter(const string& parameter) const
     else if (parameter == "ptysd") {
         ss << (pty_settings.dynamic_no_static ? "dynamic" : "static");
     }
+    else if (parameter == "hidden") {
+        // The applied state. It differs from the request until the next
+        // 20-CIF boundary (at most 480 ms), or while an announced
+        // reconfiguration is pending.
+        ss << (hidden ? 1 : 0);
+    }
     else {
         ss << "Parameter '" << parameter <<
             "' is not exported by controllable " << get_rc_name();
@@ -683,7 +700,24 @@ const json::map_t DabService::get_all_values() const
     map["shortlabel"] = label.short_label();
     map["pty"] = (int)pty_settings.pty;
     map["ptysd"] = (pty_settings.dynamic_no_static ? "dynamic" : "static");
+    map["hidden"] = hidden ? 1 : 0;
     return map;
+}
+
+bool dabEnsemble::is_service_hidden(uint32_t service_id) const
+{
+    for (const auto& srv : services) {
+        if (srv->id == service_id) {
+            return srv->hidden;
+        }
+    }
+    return false;
+}
+
+size_t dabEnsemble::visible_service_count() const
+{
+    return std::count_if(services.cbegin(), services.cend(),
+            [](const std::shared_ptr<DabService>& srv) { return not srv->hidden; });
 }
 
 void dabEnsemble::set_parameter(const string& parameter, const string& value)

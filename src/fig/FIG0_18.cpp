@@ -60,7 +60,7 @@ FillStatus FIG0_18::fill(uint8_t *buf, size_t max_size)
     for (; service != ensemble->services.end();
             ++service) {
 
-        if ( (*service)->ASu == 0 ) {
+        if ( (*service)->ASu == 0 or (*service)->hidden ) {
             continue;
         }
 

@@ -31,6 +31,7 @@
 
 #include <vector>
 #include <memory>
+#include <atomic>
 #include <mutex>
 #include <string>
 #include <exception>
@@ -443,6 +444,11 @@ class dabEnsemble : public RemoteControllable {
         vec_sp_component components;
         vec_sp_subchannel subchannels;
 
+        /* Hidden services (experimental), see DabService::hidden. For the
+         * FIGs, in the multiplexer thread. */
+        bool is_service_hidden(uint32_t service_id) const;
+        size_t visible_service_count() const;
+
         std::vector<std::shared_ptr<AnnouncementCluster> > clusters;
 
         std::vector<FrequencyInformation> get_frequency_information() const;
@@ -614,11 +620,27 @@ class DabService : public RemoteControllable
             RC_ADD_PARAMETER(label, "Label and shortlabel [label,short]");
             RC_ADD_PARAMETER(pty, "Programme Type");
             RC_ADD_PARAMETER(ptysd, "PTy Static/Dynamic [static,dynamic]");
+            RC_ADD_PARAMETER(hidden, "1 removes the service from the ensemble's service information, 0 puts it back. Applied at the next 20-CIF boundary. Get returns the applied state [experimental]");
         }
 
         std::string uid;
 
         uint32_t id = 0;
+
+        /* Hidden service (experimental).
+         *
+         * A hidden service is left out of every FIG that lists services or
+         * their components (FIG 0/2, 0/3, 0/5, 0/8, 0/13, 0/17, 0/18, 1/1,
+         * 1/4, 1/5, 2/1, 2/4, 2/5) and of the FIG 0/7 service count, so
+         * receivers drop it from their service list. Its sub-channel stays in
+         * FIG 0/1 and in the ETI frame, with the same CU.
+         *
+         * The remote control writes hidden_request from its own thread. The
+         * multiplexer copies it into hidden on a 20-CIF boundary, see
+         * DabMultiplexer::process_reconfig(). The FIGs read hidden, in the
+         * multiplexer thread. */
+        std::atomic<bool> hidden_request{false};
+        bool hidden = false;
 
         /* Services with different ECC than the ensemble must be signalled in FIG0/9.
          * here, leave at 0 if they have the same as the ensemble

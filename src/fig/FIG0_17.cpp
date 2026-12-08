@@ -65,7 +65,7 @@ FillStatus FIG0_17::fill(uint8_t *buf, size_t max_size)
     for (; serviceFIG0_17 != ensemble->services.end();
             ++serviceFIG0_17) {
 
-        if ((*serviceFIG0_17)->pty_settings.pty == 0) {
+        if ((*serviceFIG0_17)->pty_settings.pty == 0 or (*serviceFIG0_17)->hidden) {
             continue;
         }
 

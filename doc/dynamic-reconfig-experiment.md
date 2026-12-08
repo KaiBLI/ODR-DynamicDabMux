@@ -59,6 +59,51 @@ tests. The brief suggests 3, but flag 2 (and 3, which includes it) announces a c
 organisation. This build sends no next service organisation (no FIG 0/2 with C/N = 1), so a strict
 receiver may wait for it or misbehave. Use 2 or 3 only to see how receivers react to that.
 
+## Hiding a service
+
+A service can be removed from the ensemble's service list while it is off air, and put back later:
+
+```
+set <service> hidden 1
+set <service> hidden 0
+get <service> hidden
+```
+
+`<service>` is the service's key in the config's `services` block, for example `srv_radio5`. It is the
+service's own remote-control module, the same one that takes `label` and `pty`.
+
+- A hidden service is left out of FIG 0/2, so receivers drop it from their service list. It also gets
+  no label (FIG 1/1, 1/5, 2/1, 2/5), no component labels (FIG 1/4, 2/4), and no FIG 0/3, 0/5, 0/8, 0/13,
+  0/17 or 0/18. It is not counted in the FIG 0/7 service count.
+- Its sub-channel stays: same FIG 0/1 entry, same CU, still in the ETI frame. Disable its input as well
+  (`set sub_radio5 enable 0`), as ODCC's scheduler already does, so it carries silence rather than audio
+  nobody can select. Hiding frees no CU on its own: shrink the sub-channel with `reconfig_stage` for that.
+- The change is applied at the next 20-CIF boundary (at most 480 ms later). `get` returns the applied
+  state, so it can show the old value for that long, or longer while a change is held back (see below).
+  `get mux reconfig_state` shows the last change applied.
+- Each change increments the FIG 0/7 count, if `reconfig-counter` is set. Receivers that watch the
+  count know to rescan the service list. There is no FIG 0/0 advance signalling for a hide on its own.
+- While an `announce` reconfiguration is pending, visibility changes wait for its switch frame and are
+  applied together with it: one count increment.
+- To start a service hidden, put `hidden true` in its block in the `services` section of the config.
+  Use this for a service that is off air when the mux starts, so it doesn't appear for the few seconds
+  before the scheduler hides it.
+
+The service's FIG 0/6 linkage, FIG 0/9 ECC and FIG 0/24 other-ensemble entries are still sent while it
+is hidden. They point to a service the receiver no longer lists, which receivers should ignore.
+
+### Testing with a radio
+
+1. Tune the radio to the test ensemble and let it build its service list.
+2. `set srv_radio5 hidden 1` (and `set sub_radio5 enable 0`). Note whether the radio drops the service
+   on its own, how long that takes, and whether it needs a rescan. If it was playing the service, note
+   what it does.
+3. `set srv_radio5 hidden 0` (and `set sub_radio5 enable 1`). Note whether the service comes back on its
+   own, and how long that takes.
+4. Repeat with `reconfig-counter` unset (no FIG 0/7) to see whether the radio relies on the count.
+
+The log line `Reconfiguration: services at frame ...` gives the frame and the CIF count of each change.
+
 ## Running a test
 
 1. Build on the mux host as usual (`./bootstrap.sh && ./configure && make`). This branch has not yet

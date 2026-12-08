@@ -85,7 +85,9 @@ FillStatus FIG0_7::fill(uint8_t *buf, size_t max_size)
     fig0_7->PD = 0;
     fig0_7->Extension = 7;
 
-    fig0_7->ServiceCount = ensemble->services.size();
+    // Hidden services (experimental) are not counted. A change of
+    // visibility is applied at the same frame as the Count increment.
+    fig0_7->ServiceCount = ensemble->visible_service_count();
     fig0_7->ReconfigCounter_high = count / 256;
     fig0_7->ReconfigCounter_low = count % 256;
 

@@ -762,6 +762,10 @@ void parse_ptree(
         }
         service->language = hexparse(pt_service.get("language", "0"));
 
+        // Experimental: start hidden, see DabService::hidden
+        service->hidden = pt_service.get("hidden", false);
+        service->hidden_request = service->hidden;
+
         auto oelist = pt_service.get<std::string>("other_ensembles", "");
         if (not oelist.empty()) {
             throw runtime_error(

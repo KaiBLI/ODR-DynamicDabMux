@@ -162,6 +162,13 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
                 type == subchannel_type_t::Packet ? "Packet" :
                 type == subchannel_type_t::DataDmb ? "DataDmb" : "?");
 
+        // Hidden services are not listed (experimental, see DabService).
+        // Checked here, not when the list is built, so a change applies
+        // within the current cycle.
+        if ((*serviceFIG0_2)->hidden) {
+            continue;
+        }
+
         // filter out services which have no components
         if ((*serviceFIG0_2)->nbComponent(ensemble->components) == 0) {
             etiLog.level(FIG0_2_TRACE) << "FIG0_2::fill  no components ";

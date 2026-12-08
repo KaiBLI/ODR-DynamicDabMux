@@ -1341,9 +1341,29 @@ void DabMultiplexer::process_reconfig()
             ", changes:" << changes.str();
     }
 
+    // Hidden services: apply visibility requests on a 20-CIF boundary, the
+    // same boundary as a sub-channel switch. While an announced
+    // reconfiguration is pending they wait for its switch frame, so the FIG
+    // 0/7 count and service count change once, at the announced frame.
+    const bool at_boundary = (currentFrame % 20 == 0);
+    const bool announce_pending = (m_reconfig_pending_mode == ReconfigMode::Announce);
+    const bool at_switch = (m_reconfig_pending_mode != ReconfigMode::None and
+            currentFrame >= m_reconfig_switch_frame);
+
+    stringstream visibility;
+    if (at_boundary and (not announce_pending or at_switch)) {
+        for (auto& srv : ensemble->services) {
+            const bool requested = srv->hidden_request;
+            if (srv->hidden != requested) {
+                srv->hidden = requested;
+                visibility << " " << srv->uid << (requested ? " hidden" : " shown");
+            }
+        }
+    }
+    const bool visibility_changed = not visibility.str().empty();
+
     // Apply at the switch frame
-    if (m_reconfig_pending_mode != ReconfigMode::None and
-            currentFrame >= m_reconfig_switch_frame) {
+    if (at_switch) {
         stringstream result;
         result << "switched at frame " << currentFrame <<
             " (CIF count " << currentFrame % 5000 << "):";
@@ -1363,6 +1383,9 @@ void DabMultiplexer::process_reconfig()
             }
             result << " " << reconfig_change_to_string(c);
         }
+        if (visibility_changed) {
+            result << ";" << visibility.str();
+        }
 
         uint16_t address = 0;
         for (auto& sub : ensemble->subchannels) {
@@ -1379,6 +1402,22 @@ void DabMultiplexer::process_reconfig()
         ensemble->reconfig_announcement.reset();
         m_reconfig_pending.clear();
         m_reconfig_pending_mode = ReconfigMode::None;
+        m_reconfig_last_result = result.str();
+
+        etiLog.level(info) << "Reconfiguration: " << m_reconfig_last_result;
+    }
+    else if (visibility_changed) {
+        // A visibility change alone: no sub-channel moves, but the service
+        // organisation changed, so FIG 0/7 counts it as a reconfiguration.
+        stringstream result;
+        result << "services at frame " << currentFrame <<
+            " (CIF count " << currentFrame % 5000 << "):" << visibility.str();
+        if (ensemble->reconfig_counter >= 0) {
+            ensemble->reconfig_counter = (ensemble->reconfig_counter + 1) % 1024;
+            result << ", FIG 0/7 count " << ensemble->reconfig_counter;
+        }
+        result << ", " << ensemble->visible_service_count() << " of " <<
+            ensemble->services.size() << " services listed";
         m_reconfig_last_result = result.str();
 
         etiLog.level(info) << "Reconfiguration: " << m_reconfig_last_result;

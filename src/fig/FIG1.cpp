@@ -102,7 +102,10 @@ FillStatus FIG1_1::fill(uint8_t *buf, size_t max_size)
 
         const bool is_programme = (*service)->isProgramme(ensemble);
 
-        if (is_programme and (*service)->label.has_fig1_label()) {
+        // Hidden services (experimental) get no label. FIG 0/2 does not count
+        // them either, so the phase-lock stays balanced.
+        if (is_programme and (*service)->label.has_fig1_label() and
+                not (*service)->hidden) {
             // Phase-lock: check if 0/2 has announced enough services
             // We cannot send a label until 0/2 has announced the service
             if (!m_rti->can_fig1_1_send()) {
@@ -171,7 +174,8 @@ FillStatus FIG1_4::fill(uint8_t *buf, size_t max_size)
         /* We check in the config parser if the primary component has
          * a label, which is forbidden since V2.1.1 */
 
-        if (not (*component)->label.long_label().empty() ) {
+        if (not (*component)->label.long_label().empty() and
+                not (*service)->hidden) {
             if ((*service)->isProgramme(ensemble)) {
 
                 if (remaining < 5 + 16 + 2) {
@@ -262,7 +266,7 @@ FillStatus FIG1_5::fill(uint8_t *buf, size_t max_size)
         const auto type = (*service)->getType(ensemble);
         const bool is_audio = (type == subchannel_type_t::DABAudio or type == subchannel_type_t::DABPlusAudio);
 
-        if (not is_audio) {
+        if (not is_audio and not (*service)->hidden) {
             auto fig1_5 = (FIGtype1_5 *)buf;
             fig1_5->FIGtypeNumber = 1;
             fig1_5->Length = 23;

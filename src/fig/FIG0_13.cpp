@@ -76,6 +76,10 @@ FillStatus FIG0_13::fill(uint8_t *buf, size_t max_size)
     for (; componentFIG0_13 != ensemble->components.end();
             ++componentFIG0_13) {
 
+        if (ensemble->is_service_hidden((*componentFIG0_13)->serviceId)) {
+            continue;
+        }
+
         auto subchannel = getSubchannel(ensemble->subchannels,
                 (*componentFIG0_13)->subchId);
 

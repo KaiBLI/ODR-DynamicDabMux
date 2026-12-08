@@ -231,7 +231,14 @@ FillStatus FIG2_1_and_5::fill(uint8_t *buf, size_t max_size)
     while (service != ensemble->services.end()) {
         const bool is_programme = (*service)->isProgramme(ensemble);
 
-        if (not (m_programme xor is_programme) and (*service)->label.has_fig2_label()) {
+        // Hidden services (experimental) get no label. A label cut off
+        // partway through its segments starts again from the first one.
+        if ((*service)->hidden) {
+            segment_per_service[(*service)->id].clear();
+        }
+
+        if (not (m_programme xor is_programme) and (*service)->label.has_fig2_label() and
+                not (*service)->hidden) {
 
             auto& segments = segment_per_service[(*service)->id];
 
@@ -319,7 +326,8 @@ FillStatus FIG2_4::fill(uint8_t *buf, size_t max_size)
     auto ensemble = m_rti->ensemble;
 
     while (component != ensemble->components.end()) {
-        if ((*component)->label.has_fig2_label()) {
+        if ((*component)->label.has_fig2_label() and
+                not ensemble->is_service_hidden((*component)->serviceId)) {
             auto service = getService(*component, ensemble->services);
 
             auto& segments = segment_per_component[{(*component)->serviceId, (*component)->SCIdS}];

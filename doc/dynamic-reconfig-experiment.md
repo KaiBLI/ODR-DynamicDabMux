@@ -92,6 +92,42 @@ service's own remote-control module, the same one that takes `label` and `pty`.
 The service's FIG 0/6 linkage, FIG 0/9 ECC and FIG 0/24 other-ensemble entries are still sent while it
 is hidden. They point to a service the receiver no longer lists, which receivers should ignore.
 
+## Hiding a secondary component
+
+A secondary component (a service's second or later component, with its own label, like BBC Radio 4's
+Daily Service) can be hidden on its own while its service stays listed:
+
+```
+set <component> hidden 1
+set <component> hidden 0
+get <component> hidden
+```
+
+`<component>` is the component's key in the config's `components` block. ODCC writes it as
+`comp_<key>`, and the sub-channel as `sub_<key>`, with the same `<key>`.
+
+- The component is dropped from its service's FIG 0/2 entry, which then lists one component fewer. It
+  also gets no label (FIG 1/4, 2/4) and no FIG 0/3, 0/5, 0/8 or 0/13. The service, its primary component
+  and its label are unchanged, and the FIG 0/7 service count stays the same.
+- A primary component (the first component of a service in the config) can't be hidden: `set` replies
+  `fail`, and `hidden true` in its config block stops the mux at startup. FIG 0/2 marks the first
+  component it lists as primary, so hiding the primary would promote a secondary one. Hide the service
+  instead.
+- Timing, FIG 0/7 count, sub-channel and input are as for a service: next 20-CIF boundary, one count
+  increment per change, sub-channel and CU kept, so disable its input as well.
+- `hidden true` in the component's block in the `components` section starts it hidden.
+- Hiding a service hides all its components, whatever their own `hidden` setting. Each component's own
+  setting applies again when the service is shown.
+
+### Testing with a radio
+
+1. Tune to the test ensemble and let the radio list the secondary component.
+2. `set comp_<key> hidden 1` and `set sub_<key> enable 0`. Note whether the component goes from the
+   radio's list on its own, and how long that takes. Check that the primary service plays on without a
+   gap. Also test it with the radio playing the secondary component.
+3. `set comp_<key> hidden 0` and `set sub_<key> enable 1`. Note whether the component comes back on its
+   own.
+
 ### Testing with a radio
 
 1. Tune the radio to the test ensemble and let it build its service list.

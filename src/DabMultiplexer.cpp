@@ -1359,6 +1359,13 @@ void DabMultiplexer::process_reconfig()
                 visibility << " " << srv->uid << (requested ? " hidden" : " shown");
             }
         }
+        for (auto& comp : ensemble->components) {
+            const bool requested = comp->hidden_request;
+            if (comp->hidden != requested) {
+                comp->hidden = requested;
+                visibility << " " << comp->uid << (requested ? " hidden" : " shown");
+            }
+        }
     }
     const bool visibility_changed = not visibility.str().empty();
 

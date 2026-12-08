@@ -59,7 +59,8 @@ FillStatus FIG0_5::fill(uint8_t *buf, size_t max_size)
     for (; componentFIG0_5 != ensemble->components.end();
             ++componentFIG0_5) {
 
-        if (ensemble->is_service_hidden((*componentFIG0_5)->serviceId)) {
+        if ((*componentFIG0_5)->hidden or
+                ensemble->is_service_hidden((*componentFIG0_5)->serviceId)) {
             continue;
         }
 

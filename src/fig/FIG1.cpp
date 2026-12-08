@@ -175,7 +175,7 @@ FillStatus FIG1_4::fill(uint8_t *buf, size_t max_size)
          * a label, which is forbidden since V2.1.1 */
 
         if (not (*component)->label.long_label().empty() and
-                not (*service)->hidden) {
+                not (*service)->hidden and not (*component)->hidden) {
             if ((*service)->isProgramme(ensemble)) {
 
                 if (remaining < 5 + 16 + 2) {

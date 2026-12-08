@@ -517,6 +517,16 @@ void DabComponent::set_parameter(const string& parameter,
                 throw ParameterError(ss.str());
         }
     }
+    else if (parameter == "hidden") {
+        if (value != "1" and value != "0") {
+            throw ParameterError("Invalid value for hidden, use 1 or 0");
+        }
+        if (SCIdS == 0 and value == "1") {
+            throw ParameterError("This is the primary component of its service: "
+                    "hide the service instead");
+        }
+        hidden_request = (value == "1");
+    }
     else {
         stringstream ss;
         ss << "Parameter '" << parameter <<
@@ -530,6 +540,10 @@ const string DabComponent::get_parameter(const string& parameter) const
     stringstream ss;
     if (parameter == "label") {
         ss << label.long_label() << "," << label.short_label();
+    }
+    else if (parameter == "hidden") {
+        // The applied state, see DabService::get_parameter
+        ss << (hidden ? 1 : 0);
     }
     else {
         ss << "Parameter '" << parameter <<
@@ -547,6 +561,7 @@ const json::map_t DabComponent::get_all_values() const
     // need the comma separated variant for setting
     map["label"] = label.long_label();
     map["shortlabel"] = label.short_label();
+    map["hidden"] = hidden ? 1 : 0;
     return map;
 }
 
@@ -587,6 +602,19 @@ unsigned char DabService::nbComponent(const vec_sp_component& components) const
 {
     size_t count = std::count_if(components.begin(), components.end(),
             [&](const shared_ptr<DabComponent>& c) { return c->serviceId == id;} );
+
+    if (count > 0xFF) {
+        throw std::logic_error("Invalid number of components in service");
+    }
+    return count;
+}
+
+unsigned char DabService::nbListedComponent(const vec_sp_component& components) const
+{
+    size_t count = std::count_if(components.begin(), components.end(),
+            [&](const shared_ptr<DabComponent>& c) {
+                return c->serviceId == id and not c->hidden;
+            } );
 
     if (count > 0xFF) {
         throw std::logic_error("Invalid number of components in service");

@@ -583,9 +583,22 @@ class DabComponent : public RemoteControllable
             uid(uid)
         {
             RC_ADD_PARAMETER(label, "Label and shortlabel [label,short]");
+            RC_ADD_PARAMETER(hidden, "1 removes this secondary component from its service, 0 puts it back. Applied at the next 20-CIF boundary. Not for a primary component: hide the service. Get returns the applied state [experimental]");
         }
 
         std::string uid;
+
+        /* Hidden secondary component (experimental), the counterpart of
+         * DabService::hidden for one component. A hidden component is left
+         * out of its service's FIG 0/2 entry and of FIG 0/3, 0/5, 0/8, 0/13,
+         * 1/4 and 2/4. Its sub-channel stays. A primary component (SCIdS 0)
+         * can't be hidden: FIG 0/2 would then make the next component
+         * primary.
+         *
+         * Same threading as DabService: the remote control writes
+         * hidden_request, the multiplexer copies it into hidden. */
+        std::atomic<bool> hidden_request{false};
+        bool hidden = false;
 
         DabLabel label;
         uint32_t serviceId = 0;
@@ -667,6 +680,9 @@ class DabService : public RemoteControllable
         subchannel_type_t getType(const std::shared_ptr<dabEnsemble> ensemble) const;
         bool isProgramme(const std::shared_ptr<dabEnsemble>& ensemble) const;
         unsigned char nbComponent(const vec_sp_component& components) const;
+
+        // Components not hidden (experimental), for FIG 0/2
+        unsigned char nbListedComponent(const vec_sp_component& components) const;
 
         DabLabel label;
 

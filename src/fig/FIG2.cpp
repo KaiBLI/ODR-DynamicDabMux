@@ -326,7 +326,7 @@ FillStatus FIG2_4::fill(uint8_t *buf, size_t max_size)
     auto ensemble = m_rti->ensemble;
 
     while (component != ensemble->components.end()) {
-        if ((*component)->label.has_fig2_label() and
+        if ((*component)->label.has_fig2_label() and not (*component)->hidden and
                 not ensemble->is_service_hidden((*component)->serviceId)) {
             auto service = getService(*component, ensemble->services);
 

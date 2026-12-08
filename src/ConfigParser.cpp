@@ -908,6 +908,14 @@ void parse_ptree(
 
         parse_fig2_label(pt_comp, component->label);
 
+        // Experimental: start hidden, see DabComponent::hidden
+        component->hidden = pt_comp.get("hidden", false);
+        if (component->hidden and component->SCIdS == 0) {
+            throw runtime_error("Component " + componentuid + " is the primary "
+                    "component of its service and can't be hidden: hide the service");
+        }
+        component->hidden_request = component->hidden;
+
         if (component->SCIdS == 0 and not component->label.long_label().empty()) {
             etiLog.level(warn) << "Primary component " << component->uid <<
                 " has label set. Since V2.1.1 of the specification, only secondary"

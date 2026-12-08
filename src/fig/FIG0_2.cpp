@@ -170,7 +170,7 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
         }
 
         // filter out services which have no components
-        if ((*serviceFIG0_2)->nbComponent(ensemble->components) == 0) {
+        if ((*serviceFIG0_2)->nbListedComponent(ensemble->components) == 0) {
             etiLog.level(FIG0_2_TRACE) << "FIG0_2::fill  no components ";
             continue;
         }
@@ -178,8 +178,8 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
         ++cur;
 
         const int required_size = isProgramme ?
-            3 + 2 * (*serviceFIG0_2)->nbComponent(ensemble->components) :
-            5 + 2 * (*serviceFIG0_2)->nbComponent(ensemble->components);
+            3 + 2 * (*serviceFIG0_2)->nbListedComponent(ensemble->components) :
+            5 + 2 * (*serviceFIG0_2)->nbListedComponent(ensemble->components);
 
         if (fig0_2 == NULL) {
             etiLog.level(FIG0_2_TRACE) << "FIG0_2::fill  header";
@@ -212,7 +212,7 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
             fig0_2serviceAudio->Local_flag = 0;
             fig0_2serviceAudio->CAId = 0;
             fig0_2serviceAudio->NbServiceComp =
-                (*serviceFIG0_2)->nbComponent(ensemble->components);
+                (*serviceFIG0_2)->nbListedComponent(ensemble->components);
             buf += 3;
             fig0_2->Length += 3;
             remaining -= 3;
@@ -230,7 +230,7 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
             fig0_2serviceData->Local_flag = 0;
             fig0_2serviceData->CAId = 0;
             fig0_2serviceData->NbServiceComp =
-                (*serviceFIG0_2)->nbComponent(ensemble->components);
+                (*serviceFIG0_2)->nbListedComponent(ensemble->components);
             buf += 5;
             fig0_2->Length += 5;
             remaining -= 5;
@@ -251,6 +251,13 @@ FillStatus FIG0_2::fill(uint8_t *buf, size_t max_size)
                     (*serviceFIG0_2)->id,
                     component )
             ) {
+            // Hidden secondary components are not listed (experimental).
+            // NbServiceComp above counts only the listed ones. The primary
+            // component can't be hidden, so it stays first, with PS = 1.
+            if ((*component)->hidden) {
+                continue;
+            }
+
             auto subchannel = getSubchannel(
                     ensemble->subchannels, (*component)->subchId);
 

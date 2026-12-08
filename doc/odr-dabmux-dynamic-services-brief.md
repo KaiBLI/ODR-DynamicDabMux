@@ -120,3 +120,6 @@ Observe with consumer radios, welle.io or dablin on an SDR, and etisnoop on the 
 
 Decision rule: if test 2 shows the modulator resets the whole ensemble, don't fork. Keep the
 current approach (input disabled, CU kept).
+
+Result (2026-12-07): the EasyDABv2 does not reset the whole ensemble on a reconfiguration, so the fork
+goes ahead. Results and the remote-control commands are in `dynamic-reconfig-experiment.md`.

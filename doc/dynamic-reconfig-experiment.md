@@ -2,7 +2,16 @@
 
 Branch `dynamic-reconfig-experiment`. This build lets you resize sub-channels at runtime through the
 remote control, so you can see how the EasyDABv2 and the receivers handle a reconfiguration. It is the
-test bed for the brief in `odr-dabmux-dynamic-services-brief.md`, not the pool design.
+test bed for the brief in `odr-dabmux-dynamic-services-brief.md`, not the pool design. It can also
+hide a service, or a secondary component, from the ensemble's service list while it is off air.
+
+## Results so far (2026-12-07)
+
+- The branch builds and runs on the mux host, under ODCC, swapped in with `swap-dabmux.sh`.
+- A sub-channel reconfiguration does not reset the whole ensemble on the EasyDABv2. By the brief's
+  decision rule, the fork is worth pursuing.
+- Hiding a service and hiding a secondary component both work on a real radio: it drops them from its
+  list, and lists them again when they are shown.
 
 ## What it does
 
@@ -142,8 +151,9 @@ The log line `Reconfiguration: services at frame ...` gives the frame and the CI
 
 ## Running a test
 
-1. Build on the mux host as usual (`./bootstrap.sh && ./configure && make`). This branch has not yet
-   been compiled.
+1. Build and install on the mux host with `swap-dabmux.sh` (see the top of that script):
+   `sudo ./swap-dabmux.sh experimental` the first time, `sudo ./swap-dabmux.sh install` after a
+   `git pull`. Then restart the test ensemble from ODCC.
 2. Start the mux with `remotecontrol.telnetport` set, and the encoder of the test service at its normal
    bitrate. Watch with etisnoop on the ETI stream, plus consumer radios and welle.io or dablin.
 3. Shrink, then grow, the test service. For an MPEG Layer II service at 128 kbps, UEP level 3 (the

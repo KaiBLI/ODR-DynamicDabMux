@@ -67,16 +67,27 @@ FillStatus FIG0_7::fill(uint8_t *buf, size_t max_size)
     FIGtype0_7 *fig0_7;
     fig0_7 = (FIGtype0_7 *)buf;
 
+    // EN 300 401 clause 6.4.2: during the run-up to a reconfiguration, the
+    // next configuration is signalled with C/N = 1 and Count + 1.
+    if (ensemble->reconfig_announced()) {
+        m_send_next = not m_send_next;
+    }
+    else {
+        m_send_next = false;
+    }
+
+    const int count = (ensemble->reconfig_counter + (m_send_next ? 1 : 0)) % 1024;
+
     fig0_7->FIGtypeNumber = 0;
     fig0_7->Length = 3;
-    fig0_7->CN = 0;
+    fig0_7->CN = m_send_next ? 1 : 0;
     fig0_7->OE = 0;
     fig0_7->PD = 0;
     fig0_7->Extension = 7;
 
     fig0_7->ServiceCount = ensemble->services.size();
-    fig0_7->ReconfigCounter_high = (ensemble->reconfig_counter % 1024) / 256;
-    fig0_7->ReconfigCounter_low = (ensemble->reconfig_counter % 1024) % 256;
+    fig0_7->ReconfigCounter_high = count / 256;
+    fig0_7->ReconfigCounter_low = count % 256;
 
     fs.complete_fig_transmitted = true;
     fs.num_bytes_written = 4;

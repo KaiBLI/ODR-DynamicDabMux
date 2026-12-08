@@ -117,6 +117,47 @@ class DabMultiplexer : public RemoteControllable {
 
         void reload_linking();
 
+        /* Dynamic reconfiguration (experimental).
+         *
+         * The remote control stages sub-channel changes and requests a switch;
+         * the multiplexer thread schedules it and applies it in mux_frame(),
+         * never on the remote control thread. */
+        enum class ReconfigMode { None, Splice, Announce };
+
+        struct reconfig_change_t {
+            std::string uid;
+            uint16_t bitrate = 0;
+            dabProtection protection;
+        };
+
+        // Called at the start of every mux_frame().
+        void process_reconfig();
+
+        // Sub-channel organisation after the changes: copies of the live
+        // subchannels with the changes applied and start addresses repacked.
+        vec_sp_subchannel reconfig_next_subchannels(
+                const std::vector<reconfig_change_t>& changes) const;
+
+        static std::string reconfig_change_to_string(const reconfig_change_t& c);
+
+        // Protects everything below
+        mutable std::mutex m_reconfig_mutex;
+
+        // Staged by the remote control, not yet requested
+        std::vector<reconfig_change_t> m_reconfig_staged;
+
+        // Requested by the remote control, not yet scheduled by mux_frame
+        ReconfigMode m_reconfig_request = ReconfigMode::None;
+        unsigned m_reconfig_request_lead = 220;
+        uint8_t m_reconfig_request_flags = 1;
+
+        // Scheduled by mux_frame, waiting for the switch frame
+        ReconfigMode m_reconfig_pending_mode = ReconfigMode::None;
+        std::vector<reconfig_change_t> m_reconfig_pending;
+        uint64_t m_reconfig_switch_frame = 0;
+
+        std::string m_reconfig_last_result = "none";
+
         DabMultiplexerConfig& m_config;
 
         MuxTime m_time;

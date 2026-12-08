@@ -243,6 +243,18 @@ int ZmqBase::setBitrate(int bitrate)
         throw invalid_argument("Invalid bitrate " + to_string(bitrate) + " for " + m_name);
     }
 
+    if (m_bitrate != 0 and m_bitrate != bitrate) {
+        /* Runtime resize (dynamic reconfiguration). Frames already buffered
+         * have the old size and would trip the size check in readFrame, so
+         * drop them and prebuffer again at the new size. Only called from
+         * the multiplexer thread, like readFrame. */
+        etiLog.level(info) << "inputZMQ " << m_rc_name <<
+            " bitrate change " << m_bitrate << " -> " << bitrate <<
+            " kbps, dropping " << m_frame_buffer.size() << " buffered frames";
+        m_frame_buffer.clear();
+        m_prebuf_current = m_config.prebuffering;
+    }
+
     m_bitrate = bitrate;
     return bitrate;
 }

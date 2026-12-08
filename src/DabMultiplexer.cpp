@@ -25,9 +25,12 @@
 
 #include <cmath>
 #include <set>
+#include <algorithm>
 #include <memory>
 #include <boost/property_tree/info_parser.hpp>
 #include <boost/property_tree/json_parser.hpp>
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/split.hpp>
 
 #include "DabMultiplexer.h"
 #include "ConfigParser.h"
@@ -151,6 +154,10 @@ DabMultiplexer::DabMultiplexer(DabMultiplexerConfig& config, ClockTAI& clock_tai
     RC_ADD_PARAMETER(tist_offset, "Configured tist-offset");
     RC_ADD_PARAMETER(reload_linking, "Write 1 to this parameter to trigger a reload of the linkage sets, frequency info and other-services from the config [write-only]");
     RC_ADD_PARAMETER(fic_repetition_correction, "In highly loaded ensembles, nominal repetition rates cannot be respected. Increase this correction factor to allow longer deadlines.");
+    RC_ADD_PARAMETER(reconfig_stage, "Stage a sub-channel change: <subchannel>:<bitrate>:<EEP_A|EEP_B>:<1-4> or <subchannel>:<bitrate>:UEP:<1-5>. Get lists the staged changes [experimental]");
+    RC_ADD_PARAMETER(reconfig_clear, "Write 1 to drop the staged changes [write-only, experimental]");
+    RC_ADD_PARAMETER(reconfig_apply, "Apply the staged changes: 'splice' (next 20-CIF boundary, no signalling) or 'announce[:<lead CIFs 1-230>[:<FIG 0/0 change flags 1-3>]]' [write-only, experimental]");
+    RC_ADD_PARAMETER(reconfig_state, "State of the dynamic reconfiguration [read-only, experimental]");
 }
 
 void DabMultiplexer::set_edi_config(const edi::configuration_t& new_edi_conf)
@@ -588,6 +595,10 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
         " + " << (timestamp >> TIMESTAMP_LEVEL_2_SHIFT);
         */
 
+    // Schedule or apply a dynamic reconfiguration before anything in this
+    // frame (STC, FIC, MST) reads the sub-channel organisation.
+    process_reconfig();
+
     // Initialise the ETI frame
     memset(etiFrame, 0, 6144);
 
@@ -969,6 +980,192 @@ void DabMultiplexer::set_parameter(const std::string& parameter,
             throw ParameterError(ss.str());
         }
     }
+    else if (parameter == "reconfig_stage") {
+        // <subchannel>:<bitrate>:<EEP_A|EEP_B>:<level 1-4>
+        // <subchannel>:<bitrate>:UEP:<level 1-5>
+        vector<string> parts;
+        boost::split(parts, value, boost::is_any_of(":"));
+        if (parts.size() != 4) {
+            throw ParameterError("Expected <subchannel>:<bitrate>:<EEP_A|EEP_B|UEP>:<level>");
+        }
+
+        reconfig_change_t change;
+        change.uid = parts[0];
+
+        auto sub = std::find_if(ensemble->subchannels.cbegin(), ensemble->subchannels.cend(),
+                [&](const shared_ptr<DabSubchannel>& s) { return s->uid == change.uid; });
+        if (sub == ensemble->subchannels.cend()) {
+            throw ParameterError("No subchannel '" + change.uid + "'");
+        }
+
+        int bitrate = 0;
+        int level = 0;
+        try {
+            bitrate = std::stoi(parts[1]);
+            level = std::stoi(parts[3]);
+        }
+        catch (const std::exception&) {
+            throw ParameterError("Bitrate and protection level must be integers");
+        }
+
+        if (bitrate <= 0 or bitrate % 8 != 0 or bitrate > 1152) {
+            throw ParameterError("Bitrate must be a multiple of 8 kbps, 8 to 1152");
+        }
+
+        // MPEG Layer II (DAB audio): only the bitrates of ISO/IEC 11172-3
+        // (48 kHz) and ISO/IEC 13818-3 (24 kHz) exist, otherwise the encoder
+        // cannot produce frames of the sub-channel size.
+        if ((*sub)->type == subchannel_type_t::DABAudio) {
+            static const std::set<int> mpeg_bitrates = {
+                8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160,
+                192, 224, 256, 320, 384 };
+            if (mpeg_bitrates.count(bitrate) == 0) {
+                throw ParameterError("Not an MPEG Layer II bitrate: " + to_string(bitrate) +
+                        " (48 kHz: 32-384, 24 kHz: 8-160)");
+            }
+        }
+
+        change.bitrate = bitrate;
+        change.protection.level = level - 1;
+
+        if (parts[2] == "UEP") {
+            // EN 300 401 clause 6.2.1, table 8: only some bitrate and level
+            // pairs have a UEP profile. Same lookup as prepare_data_inputs(),
+            // but an unknown pair is refused rather than turned into EEP.
+            if ((*sub)->type != subchannel_type_t::DABAudio) {
+                throw ParameterError("UEP is only for MPEG Layer II audio sub-channels");
+            }
+            if (level < 1 or level > 5) {
+                throw ParameterError("UEP protection level must be 1 to 5");
+            }
+            int index = -1;
+            for (int i = 0; i < 64; i++) {
+                if (BitRateTable[i] == bitrate and
+                        ProtectionLevelTable[i] == change.protection.level) {
+                    index = i;
+                }
+            }
+            if (index < 0) {
+                throw ParameterError("No UEP profile for " + to_string(bitrate) +
+                        " kbps at level " + to_string(level));
+            }
+            change.protection.form = UEP;
+            change.protection.uep.tableIndex = index;
+        }
+        else if (parts[2] == "EEP_A" or parts[2] == "EEP_B") {
+            if (level < 1 or level > 4) {
+                throw ParameterError("EEP protection level must be 1 to 4");
+            }
+            change.protection.form = EEP;
+            if (parts[2] == "EEP_A") {
+                change.protection.eep.profile = EEP_A;
+            }
+            else {
+                change.protection.eep.profile = EEP_B;
+                if (bitrate % 32 != 0) {
+                    throw ParameterError("EEP_B needs a bitrate that is a multiple of 32 kbps");
+                }
+            }
+        }
+        else {
+            throw ParameterError("Protection profile must be EEP_A, EEP_B or UEP");
+        }
+
+        lock_guard<mutex> lock(m_reconfig_mutex);
+
+        if (m_reconfig_request != ReconfigMode::None or
+                m_reconfig_pending_mode != ReconfigMode::None) {
+            throw ParameterError("A reconfiguration is already pending");
+        }
+
+        auto staged = m_reconfig_staged;
+        auto existing = std::find_if(staged.begin(), staged.end(),
+                [&](const reconfig_change_t& c) { return c.uid == change.uid; });
+        if (existing != staged.end()) {
+            *existing = change;
+        }
+        else {
+            staged.push_back(change);
+        }
+
+        // Admission control: the repacked organisation must fit in 864 CU
+        const auto next = reconfig_next_subchannels(staged);
+        if (not next.empty()) {
+            const auto& last = next.back();
+            const unsigned total = last->startAddress + last->getSizeCu();
+            if (total > 864) {
+                throw ParameterError("Does not fit: " + to_string(total) + " CU > 864 CU");
+            }
+        }
+
+        m_reconfig_staged = std::move(staged);
+    }
+    else if (parameter == "reconfig_clear") {
+        lock_guard<mutex> lock(m_reconfig_mutex);
+        if (m_reconfig_request != ReconfigMode::None or
+                m_reconfig_pending_mode != ReconfigMode::None) {
+            throw ParameterError("A reconfiguration is already pending");
+        }
+        m_reconfig_staged.clear();
+    }
+    else if (parameter == "reconfig_apply") {
+        // splice | announce[:<lead>[:<flags>]]
+        vector<string> parts;
+        boost::split(parts, value, boost::is_any_of(":"));
+
+        ReconfigMode mode = ReconfigMode::None;
+        unsigned lead = 220;
+        int flags = 1;
+
+        if (parts[0] == "splice" and parts.size() == 1) {
+            mode = ReconfigMode::Splice;
+        }
+        else if (parts[0] == "announce" and parts.size() <= 3) {
+            mode = ReconfigMode::Announce;
+            try {
+                if (parts.size() >= 2) {
+                    lead = std::stoi(parts[1]);
+                }
+                if (parts.size() >= 3) {
+                    flags = std::stoi(parts[2]);
+                }
+            }
+            catch (const std::exception&) {
+                throw ParameterError("Lead and flags must be integers");
+            }
+            // Rounding up to a 20-CIF boundary adds up to 19 CIFs, and the
+            // switch must stay less than 250 CIFs ahead so the occurrence
+            // change is unambiguous: 230 + 19 = 249.
+            if (lead < 1 or lead > 230) {
+                throw ParameterError("Lead must be 1 to 230 CIFs");
+            }
+            if (flags < 1 or flags > 3) {
+                throw ParameterError("Change flags must be 1 to 3");
+            }
+        }
+        else {
+            throw ParameterError("Expected 'splice' or 'announce[:<lead>[:<flags>]]'");
+        }
+
+        lock_guard<mutex> lock(m_reconfig_mutex);
+        if (m_reconfig_request != ReconfigMode::None or
+                m_reconfig_pending_mode != ReconfigMode::None) {
+            throw ParameterError("A reconfiguration is already pending");
+        }
+        if (m_reconfig_staged.empty()) {
+            throw ParameterError("Nothing staged");
+        }
+        m_reconfig_request = mode;
+        m_reconfig_request_lead = lead;
+        m_reconfig_request_flags = flags;
+    }
+    else if (parameter == "reconfig_state") {
+        stringstream ss;
+        ss << "Parameter '" << parameter <<
+            "' of " << get_rc_name() <<
+            " is read-only";
+        throw ParameterError(ss.str());
+    }
     else {
         stringstream ss;
         ss << "Parameter '" << parameter <<
@@ -991,6 +1188,39 @@ const std::string DabMultiplexer::get_parameter(const std::string& parameter) co
         ss << "Parameter '" << parameter <<
             "' is not write-only in controllable " << get_rc_name();
         throw ParameterError(ss.str());
+    }
+    else if (parameter == "reconfig_stage") {
+        lock_guard<mutex> lock(m_reconfig_mutex);
+        bool first = true;
+        for (const auto& c : m_reconfig_staged) {
+            ss << (first ? "" : ",") << reconfig_change_to_string(c);
+            first = false;
+        }
+        if (first) {
+            ss << "none";
+        }
+    }
+    else if (parameter == "reconfig_clear" or parameter == "reconfig_apply") {
+        ss << "Parameter '" << parameter <<
+            "' is write-only in controllable " << get_rc_name();
+        throw ParameterError(ss.str());
+    }
+    else if (parameter == "reconfig_state") {
+        lock_guard<mutex> lock(m_reconfig_mutex);
+        if (m_reconfig_pending_mode != ReconfigMode::None) {
+            ss << "pending " <<
+                (m_reconfig_pending_mode == ReconfigMode::Announce ? "announce" : "splice") <<
+                " switch_frame=" << m_reconfig_switch_frame <<
+                " switch_cif_count=" << (m_reconfig_switch_frame % 5000) <<
+                " in=" << (m_reconfig_switch_frame > currentFrame ? m_reconfig_switch_frame - currentFrame : 0) << " CIFs";
+        }
+        else if (m_reconfig_request != ReconfigMode::None) {
+            ss << "requested";
+        }
+        else {
+            ss << "idle staged=" << m_reconfig_staged.size();
+        }
+        ss << "; last: " << m_reconfig_last_result;
     }
     else if (parameter == "fic_repetition_correction") {
         if (m_fig_carousel_classic) {
@@ -1025,3 +1255,132 @@ const json::map_t DabMultiplexer::get_all_values() const
     return map;
 }
 
+
+string DabMultiplexer::reconfig_change_to_string(const reconfig_change_t& c)
+{
+    stringstream ss;
+    ss << c.uid << ":" << c.bitrate << ":";
+    if (c.protection.form == UEP) {
+        ss << "UEP";
+    }
+    else {
+        ss << (c.protection.eep.profile == EEP_A ? "EEP_A" : "EEP_B");
+    }
+    ss << ":" << (int)(c.protection.level + 1);
+    return ss.str();
+}
+
+vec_sp_subchannel DabMultiplexer::reconfig_next_subchannels(
+        const vector<reconfig_change_t>& changes) const
+{
+    // Same packing as prepare_data_inputs(): sub-channels are contiguous, in
+    // config order, starting at CU 0.
+    vec_sp_subchannel next;
+    uint16_t address = 0;
+    for (const auto& sub : ensemble->subchannels) {
+        auto copy = make_shared<DabSubchannel>(*sub);
+        for (const auto& c : changes) {
+            if (c.uid == sub->uid) {
+                copy->bitrate = c.bitrate;
+                copy->protection = c.protection;
+            }
+        }
+        copy->startAddress = address;
+        address += copy->getSizeCu();
+        next.push_back(copy);
+    }
+    return next;
+}
+
+void DabMultiplexer::process_reconfig()
+{
+    lock_guard<mutex> lock(m_reconfig_mutex);
+
+    // Schedule a requested reconfiguration
+    if (m_reconfig_request != ReconfigMode::None and
+            m_reconfig_pending_mode == ReconfigMode::None) {
+        const unsigned lead = (m_reconfig_request == ReconfigMode::Announce) ?
+            m_reconfig_request_lead : 0;
+
+        // Switch on a 20-CIF boundary: a multiple of 5 (DAB+ superframe) and
+        // of 4 (one Mode I transmission frame, and one ZMQ output message),
+        // so the switch never falls inside a transmission frame. The CIF
+        // count is modulo 5000, a multiple of 20, so this is aligned with the
+        // CIF count as well.
+        uint64_t switch_frame = currentFrame + lead;
+        if (switch_frame % 20 != 0) {
+            switch_frame += 20 - (switch_frame % 20);
+        }
+
+        m_reconfig_pending_mode = m_reconfig_request;
+        m_reconfig_pending = std::move(m_reconfig_staged);
+        m_reconfig_staged.clear();
+        m_reconfig_switch_frame = switch_frame;
+        m_reconfig_request = ReconfigMode::None;
+
+        stringstream changes;
+        for (const auto& c : m_reconfig_pending) {
+            changes << " " << reconfig_change_to_string(c);
+        }
+
+        if (m_reconfig_pending_mode == ReconfigMode::Announce) {
+            reconfig_announcement_t ann;
+            ann.switch_frame = switch_frame;
+            ann.change_flags = m_reconfig_request_flags;
+            ann.next_subchannels = reconfig_next_subchannels(m_reconfig_pending);
+            ensemble->reconfig_announcement = std::move(ann);
+        }
+
+        etiLog.level(info) << "Reconfiguration: " <<
+            (m_reconfig_pending_mode == ReconfigMode::Announce ? "announce" : "splice") <<
+            " scheduled at frame " << currentFrame <<
+            " (CIF count " << currentFrame % 5000 << ")" <<
+            ", switch at frame " << switch_frame <<
+            " (CIF count " << switch_frame % 5000 <<
+            ", occurrence change " << switch_frame % 250 << ")" <<
+            ", changes:" << changes.str();
+    }
+
+    // Apply at the switch frame
+    if (m_reconfig_pending_mode != ReconfigMode::None and
+            currentFrame >= m_reconfig_switch_frame) {
+        stringstream result;
+        result << "switched at frame " << currentFrame <<
+            " (CIF count " << currentFrame % 5000 << "):";
+
+        for (const auto& c : m_reconfig_pending) {
+            for (auto& sub : ensemble->subchannels) {
+                if (sub->uid == c.uid) {
+                    sub->bitrate = c.bitrate;
+                    sub->protection = c.protection;
+                    const int br = sub->input->setBitrate(c.bitrate);
+                    if (br != c.bitrate) {
+                        etiLog.level(warn) << "Reconfiguration: input of " <<
+                            sub->uid << " answered bitrate " << br <<
+                            " for " << c.bitrate;
+                    }
+                }
+            }
+            result << " " << reconfig_change_to_string(c);
+        }
+
+        uint16_t address = 0;
+        for (auto& sub : ensemble->subchannels) {
+            sub->startAddress = address;
+            address += sub->getSizeCu();
+        }
+
+        if (ensemble->reconfig_counter >= 0) {
+            ensemble->reconfig_counter = (ensemble->reconfig_counter + 1) % 1024;
+            result << ", FIG 0/7 count " << ensemble->reconfig_counter;
+        }
+        result << ", " << address << " CU used";
+
+        ensemble->reconfig_announcement.reset();
+        m_reconfig_pending.clear();
+        m_reconfig_pending_mode = ReconfigMode::None;
+        m_reconfig_last_result = result.str();
+
+        etiLog.level(info) << "Reconfiguration: " << m_reconfig_last_result;
+    }
+}

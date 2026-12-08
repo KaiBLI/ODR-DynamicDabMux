@@ -106,8 +106,11 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
 
     const bool iterate_forward = (watermark_bit == 1);
 
+    const bool announced = m_rti->ensemble->reconfig_announced();
+
     if (not m_initialised) {
         m_initialised = true;
+        m_next_pass = false;
 
         subchannels = m_rti->ensemble->subchannels;
 
@@ -115,6 +118,16 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
             std::reverse(subchannels.begin(), subchannels.end());
         }
         subchannelFIG0_1 = subchannels.begin();
+    }
+
+    if (m_next_pass and not announced) {
+        // The switch happened while the next organisation was being sent:
+        // drop the rest of it and end the cycle.
+        m_initialised = false;
+        m_next_pass = false;
+        fs.complete_fig_transmitted = true;
+        fs.num_bytes_written = 0;
+        return fs;
     }
 
     if (max_size < 6) {
@@ -147,7 +160,7 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
 
             figtype0_1->FIGtypeNumber = 0;
             figtype0_1->Length = 1;
-            figtype0_1->CN = 0;
+            figtype0_1->CN = m_next_pass ? 1 : 0;
             figtype0_1->OE = 0;
             figtype0_1->PD = 0;
             figtype0_1->Extension = 1;
@@ -219,8 +232,21 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
     etiLog.level(FIG0_1_TRACE) << "FIG0_1::fill loop out, rem=" << remaining
         << " ix=" << subch_iter_ix;
 
+    if (subchannelFIG0_1 == subchannels.end() and
+            not m_next_pass and announced and
+            not m_rti->ensemble->reconfig_announcement->next_subchannels.empty()) {
+        // Current organisation sent; now send the next one with C/N = 1.
+        // It needs its own FIG header, so continue at the next call.
+        m_next_pass = true;
+        subchannels = m_rti->ensemble->reconfig_announcement->next_subchannels;
+        subchannelFIG0_1 = subchannels.begin();
+        fs.num_bytes_written = max_size - remaining;
+        return fs;
+    }
+
     if (subchannelFIG0_1 == subchannels.end()) {
         etiLog.level(FIG0_1_TRACE) << "FIG0_1::fill completed, rem=" << remaining;
+        m_next_pass = false;
         m_initialised = false;
         fs.complete_fig_transmitted = true;
 

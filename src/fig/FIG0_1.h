@@ -48,6 +48,10 @@ class FIG0_1 : public IFIG
         vec_sp_subchannel           subchannels;
         vec_sp_subchannel::iterator subchannelFIG0_1;
 
+        // During an announced reconfiguration, each cycle sends the current
+        // organisation (C/N = 0) and then the next one (C/N = 1).
+        bool m_next_pass = false;
+
         uint8_t m_watermarkData[128];
         size_t  m_watermarkSize;
         size_t  m_watermarkPos;

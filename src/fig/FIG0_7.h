@@ -46,6 +46,10 @@ class FIG0_7 : public IFIG
 
     private:
         FIGRuntimeInformation *m_rti;
+
+        // During an announced reconfiguration, alternate between the
+        // current (C/N = 0) and the next (C/N = 1) configuration.
+        bool m_send_next = false;
 };
 
 }

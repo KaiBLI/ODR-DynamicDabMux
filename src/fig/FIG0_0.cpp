@@ -50,7 +50,14 @@ FillStatus FIG0_0::fill(uint8_t *buf, size_t max_size)
 {
     FillStatus fs;
 
-    if (max_size < 6) {
+    // EN 300 401 clause 6.4.1: when a reconfiguration is announced, the
+    // change flags are set and the Occurrence change field (the lower part of
+    // the CIF count at which the change takes effect) is appended.
+    const auto& ensemble = m_rti->ensemble;
+    const bool announce = ensemble->reconfig_announced();
+    const size_t fig_size = announce ? 7 : 6;
+
+    if (max_size < fig_size) {
         fs.num_bytes_written = 0;
         return fs;
     }
@@ -59,20 +66,24 @@ FillStatus FIG0_0::fill(uint8_t *buf, size_t max_size)
     fig0_0 = (FIGtype0_0 *)buf;
 
     fig0_0->FIGtypeNumber = 0;
-    fig0_0->Length = 5;
+    fig0_0->Length = fig_size - 1;
     fig0_0->CN = 0;
     fig0_0->OE = 0;
     fig0_0->PD = 0;
     fig0_0->Extension = 0;
 
-    fig0_0->EId = htons(m_rti->ensemble->id);
-    fig0_0->Change = 0;
-    fig0_0->Al = m_rti->ensemble->alarm_flag;
+    fig0_0->EId = htons(ensemble->id);
+    fig0_0->Change = announce ? (ensemble->reconfig_announcement->change_flags & 0x3) : 0;
+    fig0_0->Al = ensemble->alarm_flag;
     fig0_0->CIFcnt_hight = (m_rti->currentFrame / 250) % 20;
     fig0_0->CIFcnt_low = (m_rti->currentFrame % 250);
 
+    if (announce) {
+        buf[6] = ensemble->reconfig_announcement->switch_frame % 250;
+    }
+
     fs.complete_fig_transmitted = true;
-    fs.num_bytes_written = 6;
+    fs.num_bytes_written = fig_size;
     return fs;
 }
 

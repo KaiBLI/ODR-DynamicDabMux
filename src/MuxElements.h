@@ -351,6 +351,29 @@ enum class TransmissionMode_e {
     TM_IV
 };
 
+/* Dynamic reconfiguration (experimental).
+ *
+ * Set by the multiplexer thread when an announced reconfiguration is
+ * pending, cleared at the switch frame. Read by the FIGs, which run
+ * in the same thread, so no locking is needed.
+ *
+ * EN 300 401 clause 6.4.1: during the run-up FIG 0/0 carries the
+ * change flags and the occurrence change, and the MCI of the next
+ * configuration is sent with C/N = 1. */
+struct reconfig_announcement_t {
+    // Absolute frame number (the multiplexer's currentFrame) of the
+    // first CIF that uses the next configuration.
+    uint64_t switch_frame = 0;
+
+    // FIG 0/0 change flags: 1 = sub-channel organisation,
+    // 2 = service organisation, 3 = both.
+    uint8_t change_flags = 1;
+
+    // Snapshot of the next sub-channel organisation, for FIG 0/1 with
+    // C/N = 1. These are copies, not the live subchannels.
+    vec_sp_subchannel next_subchannels;
+};
+
 class dabEnsemble : public RemoteControllable {
     public:
         dabEnsemble()
@@ -402,6 +425,19 @@ class dabEnsemble : public RemoteControllable {
         // alarm flag is use for AL flag in FIG 0/0.
         // set to true if one announcement group with cluster ID 0xFF is available in multiplex file
         bool alarm_flag = 0;
+
+        /* Dynamic reconfiguration (experimental), see
+         * reconfig_announcement_t. Set and cleared by the multiplexer thread,
+         * read by the FIGs in the same thread: no locking needed. */
+        std::optional<reconfig_announcement_t> reconfig_announcement;
+
+        // True during the run-up. The multiplexer clears the announcement at
+        // the start of the switch frame, before the FIGs are written, so the
+        // FIGs need not compare frame numbers (FIGRuntimeInformation's
+        // currentFrame is only 32 bits wide on 32-bit platforms).
+        bool reconfig_announced() const {
+            return reconfig_announcement.has_value();
+        }
 
         vec_sp_service services;
         vec_sp_component components;

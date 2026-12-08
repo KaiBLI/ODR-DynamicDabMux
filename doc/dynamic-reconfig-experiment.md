@@ -1,0 +1,87 @@
+# Experimental dynamic reconfiguration
+
+Branch `dynamic-reconfig-experiment`. This build lets you resize sub-channels at runtime through the
+remote control, so you can see how the EasyDABv2 and the receivers handle a reconfiguration. It is the
+test bed for the brief in `odr-dabmux-dynamic-services-brief.md`, not the pool design.
+
+## What it does
+
+- Stage one or more sub-channel changes (bitrate and protection), then apply them in one of two ways:
+  - `splice`: switch at the next 20-CIF boundary with no FIC signalling. This is test 2 of the brief.
+  - `announce`: switch 5.3 to 5.7 s ahead (220 CIFs by default, plus rounding) with EN 300 401 signalling. This is test 3:
+    - FIG 0/0 change flags plus Occurrence change;
+    - FIG 0/1 for the next organisation with C/N = 1, after the current one in each cycle;
+    - FIG 0/7 alternating current and next (Count + 1) during the run-up, if FIG 0/7 is enabled.
+- The switch is always on a CIF count that is a multiple of 20. That is a multiple of 5 for the DAB+
+  superframe, and of 4 so that it falls at the start of a Mode I transmission frame and of a ZMQ output
+  message (4 ETI frames). A fault seen on the EasyDABv2 then can't be caused by a switch partway
+  through a transmission frame.
+- At the switch frame the mux repacks the start addresses in config order. Resizing a sub-channel
+  therefore moves every sub-channel after it. Put the test sub-channel last to test a resize alone, or
+  in the middle to test a resize plus moves.
+- The FIG 0/7 count goes up by one at each switch, if `reconfig-counter` is set.
+- A ZMQ input whose bitrate changes drops its buffer and prebuffers again at the new size. Frames from the
+  encoder that don't match the current size are rejected, with a "verify bitrate" error in the log.
+
+The changes are applied in the frame loop only, never on the remote-control thread.
+
+Protection can be EEP (A or B) for any sub-channel, or UEP for MPEG Layer II audio sub-channels (`type
+audio`). Only some bitrate and UEP level pairs exist (EN 300 401 table 8; for example 56 kbps has no
+level 1). Staging refuses a pair that doesn't exist. At startup, by contrast, the mux silently falls back
+to EEP for such a pair. For MPEG sub-channels, staging also refuses bitrates that Layer II doesn't have:
+the valid ones are 32 to 384 kbps at 48 kHz, and 8 to 160 kbps at 24 kHz. Changing a UEP service to EEP
+is allowed but changes two things at once, and some older receivers may not decode MPEG audio under EEP.
+
+With MPEG audio, each 24 ms frame fills one CIF and carries its own header, so receivers should pick up
+the stream at the first real frame after the switch. While the encoder still runs at the old bitrate,
+expect about 40 "verify bitrate" errors per second in the log, against about 8 for DAB+.
+
+## Remote control (module `mux`)
+
+```
+set mux reconfig_stage <subchannel>:<bitrate>:<EEP_A|EEP_B>:<1-4>
+set mux reconfig_stage <subchannel>:<bitrate>:UEP:<1-5>
+get mux reconfig_stage
+set mux reconfig_clear 1
+set mux reconfig_apply splice
+set mux reconfig_apply announce[:<lead CIFs 1-230>[:<change flags 1-3>]]
+get mux reconfig_state
+```
+
+`<subchannel>` is the sub-channel's key in the config, for example `sub_radio5`. Staging replies
+`fail` when the result would exceed 864 CU, or when a reconfiguration is already pending.
+
+The lead is rounded up to the next 20-CIF boundary, which can add up to 19 CIFs. The limit of 230
+keeps the switch less than 250 CIFs ahead, so the 8-bit Occurrence change in FIG 0/0 is unambiguous.
+
+The change flags default to 1 (sub-channel organisation only), and 1 is the right value for these
+tests. The brief suggests 3, but flag 2 (and 3, which includes it) announces a change to the service
+organisation. This build sends no next service organisation (no FIG 0/2 with C/N = 1), so a strict
+receiver may wait for it or misbehave. Use 2 or 3 only to see how receivers react to that.
+
+## Running a test
+
+1. Build on the mux host as usual (`./bootstrap.sh && ./configure && make`). This branch has not yet
+   been compiled.
+2. Start the mux with `remotecontrol.telnetport` set, and the encoder of the test service at its normal
+   bitrate. Watch with etisnoop on the ETI stream, plus consumer radios and welle.io or dablin.
+3. Shrink, then grow, the test service. For an MPEG Layer II service at 128 kbps, UEP level 3 (the
+   usual `type audio` and `protection 3` in our configs):
+   ```
+   set mux reconfig_stage sub_radio5:64:UEP:3
+   set mux reconfig_apply splice
+   ```
+   then restart its encoder at 64 kbps. To grow it back, stage `sub_radio5:128:UEP:3`, apply, and
+   restart the encoder at 128 kbps. Keeping UEP at the same level means only the size changes.
+   For a DAB+ service, use EEP, for example `sub_radio5:32:EEP_A:3`.
+4. Repeat with `announce` in place of `splice`. Restart the encoder at the new bitrate when
+   `reconfig_state` shows the switch has happened (or just before; early frames are rejected).
+
+Note for each run:
+
+- Does the EasyDABv2 keep sync, or reset? How long is the outage, and is it every service or only the
+  changed one?
+- Do the unchanged services play through on each receiver, and those that moved?
+- Do the receivers follow the change (splice compared with announce)?
+- The log lines `Reconfiguration: ... scheduled` and `... switched` give the frame and CIF count to match
+  against etisnoop.

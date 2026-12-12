@@ -135,10 +135,38 @@ class DabMultiplexer : public RemoteControllable {
 
         // Sub-channel organisation after the changes: copies of the live
         // subchannels with the changes applied and start addresses repacked.
+        // Sub-channels that are dropped once the drop requests are applied
+        // are left out. Needs m_reconfig_mutex.
         vec_sp_subchannel reconfig_next_subchannels(
                 const std::vector<reconfig_change_t>& changes) const;
 
         static std::string reconfig_change_to_string(const reconfig_change_t& c);
+
+        /* Dropped services and components (experimental), see
+         * DabService::dropped. */
+
+        // Remote control thread: check a drop or restore request against
+        // the rules and the CU, then record it. Throws ParameterError.
+        void request_service_drop(DabService& srv, bool drop);
+        void request_component_drop(DabComponent& comp, bool drop);
+
+        // Whether the sub-channel is dropped once the drop requests are
+        // applied (requested = true, needs m_reconfig_mutex), or as applied
+        // now (requested = false, multiplexer thread). A sub-channel no
+        // component uses is never dropped.
+        bool subchannel_dropped(const DabSubchannel& sub, bool requested) const;
+
+        // CU used by the sub-channels not dropped once the drop requests,
+        // the pending changes and the staged changes are applied. Needs
+        // m_reconfig_mutex.
+        unsigned planned_cu() const;
+
+        // Multiplexer thread: pack the sub-channels that are not dropped
+        // from CU 0, in config order. Returns the CU used.
+        uint16_t repack_subchannels();
+
+        // Input data of dropped sub-channels is read into this and dropped
+        std::vector<uint8_t> m_dropped_scratch;
 
         // Protects everything below
         mutable std::mutex m_reconfig_mutex;

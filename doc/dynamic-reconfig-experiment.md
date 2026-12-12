@@ -3,7 +3,8 @@
 Branch `dynamic-reconfig-experiment`. This build lets you resize sub-channels at runtime through the
 remote control, so you can see how the EasyDABv2 and the receivers handle a reconfiguration. It is the
 test bed for the brief in `odr-dabmux-dynamic-services-brief.md`, not the pool design. It can also
-hide a service, or a secondary component, from the ensemble's service list while it is off air.
+hide a service, or a secondary component, from the ensemble's service list while it is off air, or
+drop it, which also frees its sub-channel's CU.
 
 ## Results so far (2026-12-07)
 
@@ -148,6 +149,81 @@ get <component> hidden
 4. Repeat with `reconfig-counter` unset (no FIG 0/7) to see whether the radio relies on the count.
 
 The log line `Reconfiguration: services at frame ...` gives the frame and the CIF count of each change.
+
+## Dropping a service or secondary component
+
+Hiding frees no CU. Dropping does: the service or component is hidden and its sub-channel is taken
+out of the ensemble, so its CU become free for other services.
+
+```
+set <service> dropped 1
+set <service> dropped 0
+set <component> dropped 1
+set <component> dropped 0
+get <service> dropped
+get <component> dropped
+```
+
+The modules are the same as for `hidden`: `srv_<key>` for a service, `comp_<key>` for a component.
+
+Rules, checked when the request arrives (`set` replies `fail` with the reason):
+
+1. A service with no secondary components can be dropped.
+2. A service can't be dropped while one of its secondary components is not dropped. Drop the
+   secondary components first. A secondary that is only hidden still counts as on air.
+3. A secondary component can be dropped. Restoring it fails while its service is dropped: restore the
+   service first.
+4. A primary component can't be dropped on its own: drop the service.
+5. Restoring fails if the sub-channel doesn't fit in the free CU (864 CU in all, counting staged and
+   pending `reconfig_stage` changes).
+6. A request that changes nothing (`dropped 1` on a service already dropped) always replies `ok`, so
+   the scheduler can send it again every cycle.
+7. While an `announce` reconfiguration is pending, other drop and restore requests reply `fail`.
+   Retry after its switch.
+
+What happens:
+
+- At the next 20-CIF boundary the service or component is hidden (see above), and its sub-channel
+  leaves FIG 0/1, 0/14 and 0/19 and the ETI frame. A sub-channel shared by several components goes only
+  when all of them are dropped.
+- The sub-channels that remain are repacked in config order, so those after it move down. On restore
+  they move back up. This is a splice: no FIG 0/0 signalling. The FIG 0/7 count goes up by one.
+- If drops are requested before an `announce` is scheduled, the announced next organisation (FIG 0/1
+  with C/N = 1) already leaves their sub-channels out, and they are dropped at its switch.
+- The input of a dropped sub-channel is still read every frame and the data thrown away, as a disabled
+  input is today. It doesn't need to be reset on restore.
+- `get ... dropped` returns the applied state, so it can lag the request by up to 480 ms. A dropped
+  service or component reads `hidden 1`. On restore it goes back to its own `hidden` setting.
+- `get mux reconfig_state` and the log show `... dropped`, `... restored`, `sub_x removed`,
+  `sub_x added` and the CU used.
+
+### Overbooking
+
+The 864 CU limit counts only sub-channels that aren't dropped, at startup, on restore and when a
+change is staged. A config can therefore hold more sub-channels than fit at once, if enough of them
+start dropped. Put `dropped true` in a service's block in `services`, or in a secondary component's
+block in `components`. A dropped service must have all its secondary components dropped too, or the
+mux stops at startup. The startup log shows the CU used, how many sub-channels are dropped, and the
+CU they would need if none were.
+
+ODCC's capacity check would then become: at every moment of the schedule, the services on air fit in
+864 CU.
+
+### Suggested scheduler sequence
+
+- Off air: `set sub_<key> enable 0`, stop the encoder, then drop: secondary components first, then the
+  service.
+- On air: restore the service first, then its secondary components. Wait until `get ... dropped` reads
+  0, then start the encoder and `set sub_<key> enable 1`.
+
+### Testing
+
+1. Drop a secondary component, then its service. Check that the other services play through,
+   including those whose sub-channels move down. Watch FIG 0/1 and the ETI STC in etisnoop.
+2. Restore them in reverse order and check the services come back.
+3. Check that the rules refuse: drop a service whose secondary is on air, restore a secondary whose
+   service is dropped, restore something that doesn't fit.
+4. Start the mux with a config over 864 CU in total but under 864 CU with the dropped services left out.
 
 ## Running a test
 

@@ -126,13 +126,20 @@ FillStatus FIG0_19::fill(uint8_t *buf, size_t max_size)
         fig0_19->RegionFlag = 0;
         fig0_19->SubChId = 0;
         bool found = false;
+        bool dropped = false;
 
         for (const auto& subchannel : ensemble->subchannels) {
             if (subchannel->uid == cluster->subchanneluid) {
                 fig0_19->SubChId = subchannel->id;
                 found = true;
+                dropped = subchannel->dropped;
                 break;
             }
+        }
+        if (dropped) {
+            // Experimental: the announcement sub-channel is dropped, so it
+            // can't be switched to. Not an error, so no warning.
+            continue;
         }
         if (not found) {
             etiLog.level(warn) << "FIG0/19: could not find subchannel " <<

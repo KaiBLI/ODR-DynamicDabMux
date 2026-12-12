@@ -766,6 +766,11 @@ void parse_ptree(
         service->hidden = pt_service.get("hidden", false);
         service->hidden_request = service->hidden;
 
+        // Experimental: start dropped, see DabService::dropped. The rules
+        // with its components are checked in DabMultiplexer::prepare().
+        service->dropped = pt_service.get("dropped", false);
+        service->dropped_request = service->dropped;
+
         auto oelist = pt_service.get<std::string>("other_ensembles", "");
         if (not oelist.empty()) {
             throw runtime_error(
@@ -915,6 +920,14 @@ void parse_ptree(
                     "component of its service and can't be hidden: hide the service");
         }
         component->hidden_request = component->hidden;
+
+        // Experimental: start dropped, see DabComponent::dropped
+        component->dropped = pt_comp.get("dropped", false);
+        if (component->dropped and component->SCIdS == 0) {
+            throw runtime_error("Component " + componentuid + " is the primary "
+                    "component of its service and can't be dropped: drop the service");
+        }
+        component->dropped_request = component->dropped;
 
         if (component->SCIdS == 0 and not component->label.long_label().empty()) {
             etiLog.level(warn) << "Primary component " << component->uid <<

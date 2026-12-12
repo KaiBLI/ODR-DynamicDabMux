@@ -215,12 +215,53 @@ void DabMultiplexer::prepare(bool require_tai_clock)
         throw MuxInitException();
     }
 
-    const auto last_subchannel = *(ensemble->subchannels.end() - 1);
+    // Dropped services and components (experimental): check the config,
+    // apply it, and accept drop requests from the remote control.
+    for (const auto& srv : ensemble->services) {
+        if (not srv->dropped) {
+            continue;
+        }
+        for (const auto& comp : ensemble->components) {
+            if (comp->serviceId == srv->id and comp->SCIdS != 0 and
+                    not comp->dropped) {
+                etiLog.level(error) << "Service " << srv->uid <<
+                    " is dropped but its secondary component " << comp->uid <<
+                    " is not: drop the component as well";
+                throw MuxInitException();
+            }
+        }
+    }
+    for (auto& srv : ensemble->services) {
+        srv->hidden = srv->hidden_request or srv->dropped;
+        DabService *p = srv.get();
+        srv->drop_handler = [this, p](bool drop) { request_service_drop(*p, drop); };
+    }
+    for (auto& comp : ensemble->components) {
+        comp->hidden = comp->hidden_request or comp->dropped;
+        DabComponent *p = comp.get();
+        comp->drop_handler = [this, p](bool drop) { request_component_drop(*p, drop); };
+    }
 
-    if (last_subchannel->startAddress + last_subchannel->getSizeCu() > 864) {
+    unsigned configured_cu = 0;
+    size_t num_dropped = 0;
+    for (auto& sub : ensemble->subchannels) {
+        sub->dropped = subchannel_dropped(*sub, false);
+        configured_cu += sub->getSizeCu();
+        if (sub->dropped) {
+            num_dropped++;
+        }
+    }
+    const uint16_t used_cu = repack_subchannels();
+
+    if (used_cu > 864) {
         etiLog.log(error, "Total size in CU exceeds 864");
         printSubchannels(ensemble->subchannels);
         throw MuxInitException();
+    }
+    if (num_dropped > 0 or configured_cu > 864) {
+        etiLog.level(info) << "Sub-channels: " << used_cu << " CU used, " <<
+            num_dropped << " of " << ensemble->subchannels.size() <<
+            " dropped, " << configured_cu << " CU if none were dropped";
     }
 
     const uint32_t tist_at_fct0_ms = m_config.pt.get<double>("general.tist_at_fct0", 0);
@@ -428,12 +469,9 @@ void DabMultiplexer::prepare_data_inputs()
             subchannel != ensemble->subchannels.end();
             ++subchannel) {
         protection = &(*subchannel)->protection;
-        if (subchannel == ensemble->subchannels.begin()) {
-            (*subchannel)->startAddress = 0;
-        } else {
-            (*subchannel)->startAddress = (*(subchannel - 1))->startAddress +
-                (*(subchannel - 1))->getSizeCu();
-        }
+
+        // Start addresses are set by repack_subchannels() in prepare(),
+        // once the dropped sub-channels are known.
 
         (*subchannel)->input->open((*subchannel)->inputUri);
 
@@ -599,6 +637,15 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
     // frame (STC, FIC, MST) reads the sub-channel organisation.
     process_reconfig();
 
+    // The sub-channels in this frame: all but the dropped ones (experimental)
+    vec_sp_subchannel subchannels;
+    subchannels.reserve(ensemble->subchannels.size());
+    for (const auto& sub : ensemble->subchannels) {
+        if (not sub->dropped) {
+            subchannels.push_back(sub);
+        }
+    }
+
     // Initialise the ETI frame
     memset(etiFrame, 0, 6144);
 
@@ -643,7 +690,7 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
      * In the 15-frame period immediately preceding a multiplex
      * re-configuration, NST can take the value 0 (see annex E).
      */
-    fc->NST = ensemble->subchannels.size();
+    fc->NST = subchannels.size();
 
     //****** FP ******//
     /* Frame Phase, 3 bit counter, tells the COFDM generator
@@ -675,7 +722,7 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
      */
 
     uint16_t subchannel_sizes = 0;
-    for (const auto& subchannel : ensemble->subchannels)
+    for (const auto& subchannel : subchannels)
         subchannel_sizes += subchannel->getSizeWord();
 
     const uint16_t FLtmp = 1 + FICL + (fc->NST) + subchannel_sizes;
@@ -687,7 +734,7 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
     // Stream Characterization,
     //  number of channels * 4 octets = nb octets total
     int edi_stream_id = 1;
-    for (auto subchannel : ensemble->subchannels) {
+    for (auto subchannel : subchannels) {
         eti_STC *sstc = (eti_STC *) & etiFrame[index];
 
         sstc->SCID = subchannel->id;
@@ -787,8 +834,8 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
      ******  Input Data Reading *******************************************
      **********************************************************************/
 
-    for (size_t i = 0; i < ensemble->subchannels.size(); i++) {
-        auto& subchannel = ensemble->subchannels[i];
+    for (size_t i = 0; i < subchannels.size(); i++) {
+        auto& subchannel = subchannels[i];
 
         int sizeSubchannel = subchannel->getSizeByte();
         // no need to check enableTist because we always increment the timestamp
@@ -808,9 +855,23 @@ void DabMultiplexer::mux_frame(std::vector<std::shared_ptr<DabOutput> >& outputs
         index += sizeSubchannel;
     }
 
+    // Dropped sub-channels: keep reading their inputs, as a disabled ZMQ
+    // input is read today, and throw the data away. Their buffers then
+    // behave as before when the sub-channel is restored.
+    for (const auto& subchannel : ensemble->subchannels) {
+        if (not subchannel->dropped) {
+            continue;
+        }
+        const size_t size = subchannel->getSizeByte();
+        if (m_dropped_scratch.size() < size) {
+            m_dropped_scratch.resize(size);
+        }
+        subchannel->readFrame(m_dropped_scratch.data(), size,
+                edi_time, tai_utc_offset, timestamp);
+    }
 
     index = (3 + fc->NST + FICL) * 4;
-    for (auto subchannel : ensemble->subchannels) {
+    for (auto subchannel : subchannels) {
         index += subchannel->getSizeByte();
     }
 
@@ -1273,12 +1334,16 @@ string DabMultiplexer::reconfig_change_to_string(const reconfig_change_t& c)
 vec_sp_subchannel DabMultiplexer::reconfig_next_subchannels(
         const vector<reconfig_change_t>& changes) const
 {
-    // Same packing as prepare_data_inputs(): sub-channels are contiguous, in
-    // config order, starting at CU 0.
+    // Same packing as repack_subchannels(): sub-channels are contiguous, in
+    // config order, starting at CU 0, without the dropped ones.
     vec_sp_subchannel next;
     uint16_t address = 0;
     for (const auto& sub : ensemble->subchannels) {
+        if (subchannel_dropped(*sub, true)) {
+            continue;
+        }
         auto copy = make_shared<DabSubchannel>(*sub);
+        copy->dropped = false;
         for (const auto& c : changes) {
             if (c.uid == sub->uid) {
                 copy->bitrate = c.bitrate;
@@ -1350,20 +1415,47 @@ void DabMultiplexer::process_reconfig()
     const bool at_switch = (m_reconfig_pending_mode != ReconfigMode::None and
             currentFrame >= m_reconfig_switch_frame);
 
+    // Dropped services and components go with them: a dropped one is
+    // hidden as well, and its sub-channel leaves the organisation.
     stringstream visibility;
+    bool organisation_changed = false;
     if (at_boundary and (not announce_pending or at_switch)) {
         for (auto& srv : ensemble->services) {
-            const bool requested = srv->hidden_request;
-            if (srv->hidden != requested) {
-                srv->hidden = requested;
-                visibility << " " << srv->uid << (requested ? " hidden" : " shown");
+            const bool drop = srv->dropped_request;
+            const bool drop_changed = (srv->dropped != drop);
+            if (drop_changed) {
+                srv->dropped = drop;
+                visibility << " " << srv->uid << (drop ? " dropped" : " restored");
+            }
+            const bool hide = srv->hidden_request or srv->dropped;
+            if (srv->hidden != hide) {
+                srv->hidden = hide;
+                if (not drop_changed) {
+                    visibility << " " << srv->uid << (hide ? " hidden" : " shown");
+                }
             }
         }
         for (auto& comp : ensemble->components) {
-            const bool requested = comp->hidden_request;
-            if (comp->hidden != requested) {
-                comp->hidden = requested;
-                visibility << " " << comp->uid << (requested ? " hidden" : " shown");
+            const bool drop = comp->dropped_request;
+            const bool drop_changed = (comp->dropped != drop);
+            if (drop_changed) {
+                comp->dropped = drop;
+                visibility << " " << comp->uid << (drop ? " dropped" : " restored");
+            }
+            const bool hide = comp->hidden_request or comp->dropped;
+            if (comp->hidden != hide) {
+                comp->hidden = hide;
+                if (not drop_changed) {
+                    visibility << " " << comp->uid << (hide ? " hidden" : " shown");
+                }
+            }
+        }
+        for (auto& sub : ensemble->subchannels) {
+            const bool drop = subchannel_dropped(*sub, false);
+            if (sub->dropped != drop) {
+                sub->dropped = drop;
+                organisation_changed = true;
+                visibility << " " << sub->uid << (drop ? " removed" : " added");
             }
         }
     }
@@ -1394,11 +1486,7 @@ void DabMultiplexer::process_reconfig()
             result << ";" << visibility.str();
         }
 
-        uint16_t address = 0;
-        for (auto& sub : ensemble->subchannels) {
-            sub->startAddress = address;
-            address += sub->getSizeCu();
-        }
+        const uint16_t address = repack_subchannels();
 
         if (ensemble->reconfig_counter >= 0) {
             ensemble->reconfig_counter = (ensemble->reconfig_counter + 1) % 1024;
@@ -1414,8 +1502,9 @@ void DabMultiplexer::process_reconfig()
         etiLog.level(info) << "Reconfiguration: " << m_reconfig_last_result;
     }
     else if (visibility_changed) {
-        // A visibility change alone: no sub-channel moves, but the service
-        // organisation changed, so FIG 0/7 counts it as a reconfiguration.
+        // Visibility or drop changes alone. The service organisation changed,
+        // so FIG 0/7 counts it as a reconfiguration. A dropped or restored
+        // sub-channel also moves the ones after it: splice, no FIG 0/0.
         stringstream result;
         result << "services at frame " << currentFrame <<
             " (CIF count " << currentFrame % 5000 << "):" << visibility.str();
@@ -1425,8 +1514,141 @@ void DabMultiplexer::process_reconfig()
         }
         result << ", " << ensemble->visible_service_count() << " of " <<
             ensemble->services.size() << " services listed";
+        if (organisation_changed) {
+            result << ", " << repack_subchannels() << " CU used";
+        }
         m_reconfig_last_result = result.str();
 
         etiLog.level(info) << "Reconfiguration: " << m_reconfig_last_result;
+    }
+}
+
+bool DabMultiplexer::subchannel_dropped(const DabSubchannel& sub, bool requested) const
+{
+    bool used = false;
+    for (const auto& comp : ensemble->components) {
+        if (comp->subchId != sub.id) {
+            continue;
+        }
+        used = true;
+
+        bool service_dropped = false;
+        for (const auto& srv : ensemble->services) {
+            if (srv->id == comp->serviceId) {
+                service_dropped = requested ? srv->dropped_request.load() : srv->dropped;
+                break;
+            }
+        }
+        const bool component_dropped = requested ?
+            comp->dropped_request.load() : comp->dropped;
+
+        if (not (service_dropped or component_dropped)) {
+            return false;
+        }
+    }
+    return used;
+}
+
+unsigned DabMultiplexer::planned_cu() const
+{
+    // The pending changes are applied first, then the staged ones
+    auto changes = m_reconfig_pending;
+    changes.insert(changes.end(), m_reconfig_staged.cbegin(), m_reconfig_staged.cend());
+
+    const auto next = reconfig_next_subchannels(changes);
+    if (next.empty()) {
+        return 0;
+    }
+    const auto& last = next.back();
+    return last->startAddress + last->getSizeCu();
+}
+
+uint16_t DabMultiplexer::repack_subchannels()
+{
+    uint16_t address = 0;
+    for (auto& sub : ensemble->subchannels) {
+        if (sub->dropped) {
+            // Not in any FIG or ETI frame. Keep the address in range.
+            sub->startAddress = 0;
+            continue;
+        }
+        sub->startAddress = address;
+        address += sub->getSizeCu();
+    }
+    return address;
+}
+
+void DabMultiplexer::request_service_drop(DabService& srv, bool drop)
+{
+    lock_guard<mutex> lock(m_reconfig_mutex);
+
+    // A repeated request changes nothing and always succeeds, so a scheduler
+    // can send it again safely.
+    if (srv.dropped_request == drop) {
+        return;
+    }
+
+    // The next organisation sent in FIG 0/1 during an announced
+    // reconfiguration was taken when it was scheduled, with the drop
+    // requests as they were then. A new request would not match it.
+    if (m_reconfig_pending_mode == ReconfigMode::Announce) {
+        throw ParameterError("An announced reconfiguration is pending: retry after its switch");
+    }
+
+    if (drop) {
+        // Rule: a service with a secondary component still in the ensemble
+        // can't be dropped, FIG 0/2 needs its primary component.
+        for (const auto& comp : ensemble->components) {
+            if (comp->serviceId == srv.id and comp->SCIdS != 0 and
+                    not comp->dropped_request) {
+                throw ParameterError("Secondary component " + comp->uid +
+                        " is not dropped: drop it first");
+            }
+        }
+        srv.dropped_request = true;
+    }
+    else {
+        srv.dropped_request = false;
+        const unsigned cu = planned_cu();
+        if (cu > 864) {
+            srv.dropped_request = true;
+            throw ParameterError("Does not fit: " + to_string(cu) + " CU > 864 CU");
+        }
+    }
+}
+
+void DabMultiplexer::request_component_drop(DabComponent& comp, bool drop)
+{
+    lock_guard<mutex> lock(m_reconfig_mutex);
+
+    if (comp.dropped_request == drop) {
+        return;
+    }
+
+    if (m_reconfig_pending_mode == ReconfigMode::Announce) {
+        throw ParameterError("An announced reconfiguration is pending: retry after its switch");
+    }
+
+    if (drop) {
+        if (comp.SCIdS == 0) {
+            throw ParameterError("This is the primary component of its service: "
+                    "drop the service instead");
+        }
+        comp.dropped_request = true;
+    }
+    else {
+        // Rule: a secondary component can't come back without its service
+        for (const auto& srv : ensemble->services) {
+            if (srv->id == comp.serviceId and srv->dropped_request) {
+                throw ParameterError("Its service " + srv->uid +
+                        " is dropped: restore the service first");
+            }
+        }
+        comp.dropped_request = false;
+        const unsigned cu = planned_cu();
+        if (cu > 864) {
+            comp.dropped_request = true;
+            throw ParameterError("Does not fit: " + to_string(cu) + " CU > 864 CU");
+        }
     }
 }

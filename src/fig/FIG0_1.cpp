@@ -112,7 +112,13 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
         m_initialised = true;
         m_next_pass = false;
 
-        subchannels = m_rti->ensemble->subchannels;
+        // Dropped sub-channels (experimental) are not in the organisation
+        subchannels.clear();
+        for (const auto& sub : m_rti->ensemble->subchannels) {
+            if (not sub->dropped) {
+                subchannels.push_back(sub);
+            }
+        }
 
         if (not iterate_forward) {
             std::reverse(subchannels.begin(), subchannels.end());
@@ -143,6 +149,12 @@ FillStatus FIG0_1::fill(uint8_t *buf, size_t max_size)
 
         etiLog.level(FIG0_1_TRACE) << "FIG0_1::fill loop ix=" << subch_iter_ix <<
             " of " << subchannels.size();
+
+        // Dropped since the cycle started. The next organisation holds
+        // copies with dropped = false, so this skips only live ones.
+        if ((*subchannelFIG0_1)->dropped) {
+            continue;
+        }
 
         dabProtection* protection = &(*subchannelFIG0_1)->protection;
 

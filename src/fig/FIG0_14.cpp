@@ -72,6 +72,11 @@ FillStatus FIG0_14::fill(uint8_t *buf, size_t max_size)
             continue;
         }
 
+        // Dropped sub-channels (experimental) are not in FIG 0/1
+        if ((*subchannel)->dropped) {
+            continue;
+        }
+
         if ((*subchannel)->type == subchannel_type_t::Packet and
             (*subchannel)->packet_enhanced) {
 

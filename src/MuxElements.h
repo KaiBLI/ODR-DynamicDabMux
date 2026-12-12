@@ -37,6 +37,7 @@
 #include <exception>
 #include <chrono>
 #include <optional>
+#include <functional>
 #include <stdint.h>
 #include "dabOutput/dabOutput.h"
 #include "input/inputs.h"
@@ -544,6 +545,17 @@ public:
     uint16_t startAddress = 0;
     uint16_t bitrate = 0;
     struct dabProtection protection;
+
+    /* Dropped sub-channel (experimental). True when every component that
+     * uses this sub-channel is dropped, see DabService::dropped. A dropped
+     * sub-channel is left out of FIG 0/1, 0/14 and 0/19 and of the ETI
+     * frame, and takes no CU: the others are packed without it. Its input
+     * is still read every frame and the data thrown away, so the input
+     * behaves as before when it is restored.
+     *
+     * Set by the multiplexer thread on a 20-CIF boundary, read by it and
+     * by the FIGs in the same thread. */
+    bool dropped = false;
 };
 
 /* For FIG 0/13 (EN 300 401 Clause 6.3.6) */
@@ -584,6 +596,7 @@ class DabComponent : public RemoteControllable
         {
             RC_ADD_PARAMETER(label, "Label and shortlabel [label,short]");
             RC_ADD_PARAMETER(hidden, "1 removes this secondary component from its service, 0 puts it back. Applied at the next 20-CIF boundary. Not for a primary component: hide the service. Get returns the applied state [experimental]");
+            RC_ADD_PARAMETER(dropped, "1 removes this secondary component and frees its sub-channel's CU, 0 restores it. Applied at the next 20-CIF boundary. Not for a primary component: drop the service. Restoring fails if its service is dropped or the CU don't fit. Get returns the applied state [experimental]");
         }
 
         std::string uid;
@@ -599,6 +612,17 @@ class DabComponent : public RemoteControllable
          * hidden_request, the multiplexer copies it into hidden. */
         std::atomic<bool> hidden_request{false};
         bool hidden = false;
+
+        /* Dropped secondary component (experimental), the counterpart of
+         * DabService::dropped for one component. Same threading as hidden.
+         * A primary component (SCIdS 0) is dropped only with its service. */
+        std::atomic<bool> dropped_request{false};
+        bool dropped = false;
+
+        /* Set by the multiplexer: checks a drop (true) or restore (false)
+         * request from the remote control and records it in
+         * dropped_request, or throws ParameterError. */
+        std::function<void(bool)> drop_handler;
 
         DabLabel label;
         uint32_t serviceId = 0;
@@ -634,6 +658,7 @@ class DabService : public RemoteControllable
             RC_ADD_PARAMETER(pty, "Programme Type");
             RC_ADD_PARAMETER(ptysd, "PTy Static/Dynamic [static,dynamic]");
             RC_ADD_PARAMETER(hidden, "1 removes the service from the ensemble's service information, 0 puts it back. Applied at the next 20-CIF boundary. Get returns the applied state [experimental]");
+            RC_ADD_PARAMETER(dropped, "1 removes the service and frees its sub-channel's CU, 0 restores it. Applied at the next 20-CIF boundary. Dropping fails while a secondary component is not dropped; restoring fails if the CU don't fit. Get returns the applied state [experimental]");
         }
 
         std::string uid;
@@ -654,6 +679,26 @@ class DabService : public RemoteControllable
          * multiplexer thread. */
         std::atomic<bool> hidden_request{false};
         bool hidden = false;
+
+        /* Dropped service (experimental).
+         *
+         * A dropped service is hidden (see above), and its components'
+         * sub-channels are taken out of the ensemble: no FIG 0/1 entry, no
+         * place in the ETI frame, no CU (see DabSubchannel::dropped). The
+         * applied hidden is hidden_request or dropped, so a dropped service
+         * reads hidden 1, and goes back to its own hidden_request when
+         * restored.
+         *
+         * A service can be dropped only when all its secondary components
+         * are dropped, and a secondary component can be restored only when
+         * its service is not dropped: FIG 0/2 needs the primary component.
+         *
+         * Same threading as hidden. The remote control goes through
+         * drop_handler, which checks these rules and the CU under the
+         * multiplexer's reconfiguration lock. */
+        std::atomic<bool> dropped_request{false};
+        bool dropped = false;
+        std::function<void(bool)> drop_handler;
 
         /* Services with different ECC than the ensemble must be signalled in FIG0/9.
          * here, leave at 0 if they have the same as the ensemble

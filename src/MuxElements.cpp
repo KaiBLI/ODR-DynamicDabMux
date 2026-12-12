@@ -527,6 +527,19 @@ void DabComponent::set_parameter(const string& parameter,
         }
         hidden_request = (value == "1");
     }
+    else if (parameter == "dropped") {
+        if (value != "1" and value != "0") {
+            throw ParameterError("Invalid value for dropped, use 1 or 0");
+        }
+        if (SCIdS == 0 and value == "1") {
+            throw ParameterError("This is the primary component of its service: "
+                    "drop the service instead");
+        }
+        if (not drop_handler) {
+            throw ParameterError("Dropping is not available");
+        }
+        drop_handler(value == "1");
+    }
     else {
         stringstream ss;
         ss << "Parameter '" << parameter <<
@@ -545,6 +558,9 @@ const string DabComponent::get_parameter(const string& parameter) const
         // The applied state, see DabService::get_parameter
         ss << (hidden ? 1 : 0);
     }
+    else if (parameter == "dropped") {
+        ss << (dropped ? 1 : 0);
+    }
     else {
         ss << "Parameter '" << parameter <<
             "' is not exported by controllable " << get_rc_name();
@@ -562,6 +578,7 @@ const json::map_t DabComponent::get_all_values() const
     map["label"] = label.long_label();
     map["shortlabel"] = label.short_label();
     map["hidden"] = hidden ? 1 : 0;
+    map["dropped"] = dropped ? 1 : 0;
     return map;
 }
 
@@ -687,6 +704,15 @@ void DabService::set_parameter(const string& parameter, const string& value)
             throw ParameterError("Invalid value for hidden, use 1 or 0");
         }
     }
+    else if (parameter == "dropped") {
+        if (value != "1" and value != "0") {
+            throw ParameterError("Invalid value for dropped, use 1 or 0");
+        }
+        if (not drop_handler) {
+            throw ParameterError("Dropping is not available");
+        }
+        drop_handler(value == "1");
+    }
     else {
         stringstream ss;
         ss << "Parameter '" << parameter <<
@@ -713,6 +739,10 @@ const string DabService::get_parameter(const string& parameter) const
         // reconfiguration is pending.
         ss << (hidden ? 1 : 0);
     }
+    else if (parameter == "dropped") {
+        // The applied state, like hidden
+        ss << (dropped ? 1 : 0);
+    }
     else {
         ss << "Parameter '" << parameter <<
             "' is not exported by controllable " << get_rc_name();
@@ -729,6 +759,7 @@ const json::map_t DabService::get_all_values() const
     map["pty"] = (int)pty_settings.pty;
     map["ptysd"] = (pty_settings.dynamic_no_static ? "dynamic" : "static");
     map["hidden"] = hidden ? 1 : 0;
+    map["dropped"] = dropped ? 1 : 0;
     return map;
 }
 
